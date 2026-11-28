@@ -8,7 +8,8 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js';
 import { tiles, T, MS, pumpTiles, loadTile, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
-  roadNet, updateWorld, updateLabels, worldMaterials, tileKey } from './world.js';
+  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible } from './world.js';
+import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, checkToken, savedToken, saveToken, attributions } from './photo.js';
 import { updateLandmarks } from './landmarks.js';
 import { VEHICLES, buildVehicle } from './vehicles.js';
 import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js';
@@ -264,7 +265,7 @@ function updateTrain(dt){
     if (d < 1e-4){ rx = -pfx; rz = -pfz; d = 1; }
     w.F.x = hx; w.F.z = hz; w.R.x = hx + rx/d*w.L; w.R.z = hz + rz/d*w.L;
     const wfx = (w.F.x - w.R.x)/w.L, wfz = (w.F.z - w.R.z)/w.L;
-    w.g.position.set((w.F.x + w.R.x)/2, 0, (w.F.z + w.R.z)/2); w.g.rotation.y = Math.atan2(wfx, wfz);
+    w.g.position.set((w.F.x + w.R.x)/2, player.y, (w.F.z + w.R.z)/2); w.g.rotation.y = Math.atan2(wfx, wfz);
     for (const wh of w.wheels) wh.rotation.x += player.v*dt/wh.userData.r;
     hx = w.R.x - wfx*.7; hz = w.R.z - wfz*.7; pfx = wfx; pfz = wfz;
   }
@@ -323,11 +324,12 @@ function camTarget(){
     case 4: { const a = state.time*.15; return [P.x + Math.cos(a)*14, 2.2, P.z + Math.sin(a)*14, P.x, 1.1, P.z]; }
   }
 }
-function snapCamera(){ const t = camTarget(); camPos.set(t[0], t[1], t[2]); camLook.set(t[3], t[4], t[5]); }
+function camTargetY(){ const t = camTarget(); t[1] += player.y; t[4] += player.y; return t; }
+function snapCamera(){ const t = camTargetY(); camPos.set(t[0], t[1], t[2]); camLook.set(t[3], t[4], t[5]); }
 function updateCamera(dt){
   let dh = player.h - player.camH; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
   player.camH += dh*Math.min(1, dt*(state.camMode === 2 ? 12 : 3.5));
-  const t = camTarget(), k = state.camMode === 2 ? 1 : 1 - Math.exp(-dt*6);
+  const t = camTargetY(), k = state.camMode === 2 ? 1 : 1 - Math.exp(-dt*6);
   camPos.lerp(tv.set(t[0], t[1], t[2]), k); camLook.lerp(tl.set(t[3], t[4], t[5]), state.camMode === 2 ? 1 : 1 - Math.exp(-dt*10));
   if (state.camMode === 0 || state.camMode === 4){
     const dx = camPos.x - player.x, dz = camPos.z - player.z, d = Math.hypot(dx, dz);
@@ -398,7 +400,7 @@ const sfx = {
   splash(){ this.noise(1, 1600, 1.2); },
   mute(m){ if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : .7, this.ctx.currentTime, .05); },
 };
-setNpcHooks({honk: d => sfx.honk(d)});
+setNpcHooks({honk: d => sfx.honk(d), ground: (x, z, ref) => photo.ready ? groundAt(x, z, ref) : null});
 
 /* =========================== RADAR =========================== */
 const RMAX = 3; let nextBeep = 0;
@@ -471,7 +473,7 @@ function updateSky(){
   SU.rayleigh.value = .6 + 1.8*(1 - state.dayF*.5); SU.turbidity.value = 3 + 6*(1 - state.dayF);
   // lumière : soleil le jour, lune la nuit
   const lightDir = sd.y > .05 ? sd : new THREE.Vector3(-sd.x, Math.max(.4, -sd.y), -sd.z).normalize();
-  sun.position.set(player.x + lightDir.x*400, lightDir.y*400, player.z + lightDir.z*400); sun.target.position.set(player.x, 0, player.z);
+  sun.position.set(player.x + lightDir.x*400, player.y + lightDir.y*400, player.z + lightDir.z*400); sun.target.position.set(player.x, player.y, player.z);
   const golden = 4*state.dayF*(1 - state.dayF);
   sun.intensity = sd.y > .05 ? .3 + 3.0*state.dayF : .35;
   sun.color.set(sd.y > .05 ? '#fff1dc' : '#9fb4ff').lerp(new THREE.Color('#ff9a52'), sd.y > .05 ? golden*.6 : 0);
@@ -522,8 +524,13 @@ function loop(now){
   state.time += dt; U.uTime.value = state.time;
   if (!state.running){ render(); return; }
   physics(dt);
+  updatePhoto();
+  if (photo.ready && !state.photoReady){ const h = groundAt(player.x, player.z, 0, true); if (typeof h === 'number') player.y = h; snapCamera(); toast('📸 Vrais bâtiments en 3D chargés !', 3000); }
+  state.photoReady = photo.ready; setOsmVisible(!photo.ready);
+  if (photo.ready){ const h = groundAt(player.x, player.z, player.y, true); if (typeof h === 'number') player.y += (h - player.y)*Math.min(1, dt*10); }
+  else player.y = 0;
   const v = player.veh, sp = state.vehicle;
-  v.root.position.set(player.x, 0, player.z); v.root.rotation.y = player.h;
+  v.root.position.set(player.x, player.y, player.z); v.root.rotation.y = player.h;
   if (v.lean) v.root.rotation.z = -player.steer*Math.min(1, Math.abs(player.v)/15)*.6;
   for (const w of v.wheels){ w.rotation.x += player.v*dt/w.userData.r; if (w.userData.front) w.rotation.y = player.steer; }
   updateTrain(dt);
@@ -550,7 +557,7 @@ function loop(now){
   sky.position.copy(camera.position); stars.position.copy(camera.position);
   clouds.position.x = camera.position.x; clouds.position.z = camera.position.z; clouds.material.uniforms.uOff.value.set(camera.position.x, -camera.position.z);
   if ((tileT -= dt) < 0){ tileT = .5; pumpTiles(); }
-  if ((labelT -= dt) < 0){ labelT = .4; lastPois = updateLabels(camera); }
+  if ((labelT -= dt) < 0){ labelT = .4; lastPois = updateLabels(camera, player.y); }
   if ((waterT -= dt) < 0){ waterT = .25; if (inWater(player.x, player.z)){ sfx.splash(); toast('💦 Plouf ! Tu es tombé dans l’eau… retour sur la route !', 3000); backToRoad(); } }
   if ((hudT -= dt) < 0){
     hudT = .2;
@@ -559,6 +566,7 @@ function loop(now){
     const myTz = Intl.DateTimeFormat().resolvedOptions().timeZone, mine = new Date().toLocaleTimeString('fr-CH', {hour:'2-digit', minute:'2-digit'});
     $('#clkc').textContent = `Heure réelle à ${state.place.name.split(' – ')[0]} · ${t.date}` + (myTz !== state.place.tz ? ` · chez toi ${mine}` : '');
     $('#spd').textContent = Math.round(Math.abs(player.v)*3.6);
+    $('#attrib').innerHTML = photo.ready ? attributions() : '';
     $('#npcInfo').textContent = `🚗 ${carObstacles().length} voitures · 🚶 ${pedList().length} piétons`;
   }
   drawMap(lastPois);
@@ -584,26 +592,85 @@ function guessTz(lat, lon){
   if (bd < 7) return best;
   const off = Math.round(lon/15); return {tz: off === 0 ? 'UTC' : `Etc/GMT${off > 0 ? '-' : '+'}${Math.abs(off)}`, id:'custom'};
 }
+let lastCity = CITIES[0];
+function cityOf(p){ return CITIES.includes(p) ? p : lastCity; }
+async function geocode(q){
+  const c = cityOf(selPlace), cname = c.name.split(' – ')[0];
+  const tries = [];
+  if (!/,/.test(q) && !q.toLowerCase().includes(cname.toLowerCase())) tries.push(q + ', ' + cname);
+  tries.push(q);
+  const vb = `&viewbox=${c.lon - .4},${c.lat + .3},${c.lon + .4},${c.lat - .3}`;
+  for (const t of tries){
+    try {
+      const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=fr' + vb + '&q=' + encodeURIComponent(t));
+      const js = await r.json();
+      if (js.length) return js.map(it => ({lat:+it.lat, lon:+it.lon, name:it.name || it.display_name.split(',')[0], label:it.display_name}));
+    } catch {}
+  }
+  try { // deuxième moteur de recherche
+    const r = await fetch(`https://photon.komoot.io/api/?limit=6&lang=fr&lat=${c.lat}&lon=${c.lon}&q=` + encodeURIComponent(q));
+    const js = await r.json();
+    return (js.features || []).map(f => { const p = f.properties; return {lat:f.geometry.coordinates[1], lon:f.geometry.coordinates[0], name:p.name || p.street || q,
+      label:[p.name, p.housenumber && p.street ? p.street + ' ' + p.housenumber : p.street, p.postcode, p.city, p.country].filter(Boolean).join(', ')}; });
+  } catch { return null; }
+}
+function choosePoint(lat, lon, name){
+  const near = guessTz(lat, lon);
+  selPlace = {id: near.id || 'custom', key:'custom' + lat + lon, name, flag:'📍', lat, lon, tz: near.tz, left: near.left};
+  document.querySelectorAll('#cities .opt').forEach(x => x.classList.remove('sel'));
+}
 async function search(){
   const q = $('#q').value.trim(); if (!q) return;
   const R = $('#results'); R.innerHTML = '<div style="color:var(--mut)">Recherche…</div>';
-  try {
-    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=fr&q=' + encodeURIComponent(q));
-    const js = await r.json();
-    if (!js.length){ R.innerHTML = '<div style="color:var(--mut)">Rien trouvé 😕 Essaie avec la ville, ex : « Rue du Rhône 5, Genève »</div>'; return; }
-    R.innerHTML = '';
-    for (const it of js){
-      const b = document.createElement('button'); b.textContent = '📍 ' + it.display_name;
-      b.onclick = () => {
-        R.querySelectorAll('button').forEach(x => x.classList.remove('sel')); b.classList.add('sel');
-        const lat = +it.lat, lon = +it.lon, near = guessTz(lat, lon);
-        selPlace = {id: near.id || 'custom', key:'custom' + lat + lon, name: it.name || it.display_name.split(',')[0], flag:'📍', lat, lon, tz: near.tz, left: near.left};
-        document.querySelectorAll('#cities .opt').forEach(x => x.classList.remove('sel'));
-      };
-      R.appendChild(b);
-    }
-  } catch { R.innerHTML = '<div style="color:var(--bad)">La recherche ne marche pas (internet ?).</div>'; }
+  const res = await geocode(q);
+  if (res === null){ R.innerHTML = '<div style="color:var(--bad)">La recherche ne marche pas (internet ?). Utilise plutôt la carte 🗺️.</div>'; return; }
+  if (!res.length){ R.innerHTML = `<div style="color:var(--mut)">Rien trouvé 😕 Vérifie l'orthographe, ou touche l'endroit sur la carte 🗺️.</div>`; return; }
+  R.innerHTML = '';
+  for (const it of res){
+    const b = document.createElement('button'); b.textContent = '📍 ' + it.label;
+    b.onclick = () => { R.querySelectorAll('button').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); choosePoint(it.lat, it.lon, it.name); };
+    R.appendChild(b);
+  }
 }
+// carte pour choisir où apparaître
+let lmap = null, lmarker = null, mapPick = null, mapFromGame = false;
+function loadLeaflet(){
+  if (window.L) return Promise.resolve();
+  return new Promise((ok, ko) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = './lib/leaflet/leaflet.css'; document.head.appendChild(css);
+    const sc = document.createElement('script'); sc.src = './lib/leaflet/leaflet.js'; sc.onload = ok; sc.onerror = ko; document.head.appendChild(sc);
+  });
+}
+async function openMap(fromGame){
+  mapFromGame = fromGame;
+  $('#mapModal').hidden = false; $('#mapGo').disabled = true; $('#mapInfo').textContent = 'Touche la carte à l’endroit où tu veux apparaître.';
+  try { await loadLeaflet(); } catch { $('#mapInfo').textContent = 'La carte ne se charge pas (internet ?).'; return; }
+  let c = cityOf(selPlace), center = [c.lat, c.lon], zoom = 15;
+  if (fromGame && state.place){ const [la, lo] = toLatLonPlayer(); center = [la, lo]; zoom = 16; }
+  else if (!CITIES.includes(selPlace)){ center = [selPlace.lat, selPlace.lon]; zoom = 17; }
+  if (!lmap){
+    lmap = L.map('lmap', {zoomControl:true}).setView(center, zoom);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(lmap);
+    L.Icon.Default.imagePath = './lib/leaflet/images/';
+    lmap.on('click', e => {
+      mapPick = e.latlng;
+      if (lmarker) lmarker.setLatLng(e.latlng); else lmarker = L.marker(e.latlng).addTo(lmap);
+      $('#mapGo').disabled = false; $('#mapInfo').textContent = `📍 ${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+    });
+  } else { lmap.setView(center, zoom); }
+  setTimeout(() => lmap.invalidateSize(), 50);
+}
+function toLatLonPlayer(){ return [state.origin.lat - player.z/state.mLat, state.origin.lon + player.x/state.mLon]; }
+$('#mapBtn').onclick = () => openMap(false);
+$('#bMap').onclick = () => { openMap(true); };
+$('#mapClose').onclick = () => { $('#mapModal').hidden = true; };
+$('#mapGo').onclick = () => {
+  if (!mapPick) return;
+  $('#mapModal').hidden = true;
+  choosePoint(mapPick.lat, mapPick.lng, 'Point choisi');
+  if (mapFromGame){ start(); }
+  else { $('#results').innerHTML = `<div style="color:var(--ok)">✅ Point choisi sur la carte. Appuie sur « C'est parti ! »</div>`; }
+};
 $('#qbtn').onclick = search;
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
 
@@ -618,8 +685,9 @@ async function start(){
   $('#vehname').textContent = selVeh.icon + ' ' + selVeh.name;
   if (player.veh){ scene.remove(player.veh.root); for (const w of player.veh.wagons) scene.remove(w.g); }
   if (samePlace){ player.veh = buildVehicle(selVeh); spawnAt(player.x, player.z, true); state.running = true; return; }
+  lastCity = CITIES.includes(selPlace) ? selPlace : lastCity;
   state.running = false; state.gen++; state.warned = false;
-  clearNpc(); clearWorld();
+  clearNpc(); clearWorld(); stopPhoto(); state.photoReady = false; setOsmVisible(true);
   state.place = selPlace; state.driveLeft = !!selPlace.left;
   state.origin = {lat:selPlace.lat, lon:selPlace.lon};
   state.mLat = 111320; state.mLon = 111320*Math.cos(selPlace.lat*Math.PI/180);
@@ -631,6 +699,14 @@ async function start(){
   $('#ovsub').textContent = 'Les vraies rues, maisons, écoles, parcs et arbres arrivent depuis OpenStreetMap (quelques secondes)';
   await loadTile(0, 0, tileKey(0, 0));
   updateSky(); spawnAt(0, 0, true);
+  // vraies photos 3D (si activé et clé fournie)
+  const token = ($('#ionToken').value || '').trim();
+  if ($('#photoOn').checked && token){
+    $('#ovsub').textContent = 'Vérification de ta clé Cesium…';
+    const err = await checkToken(token);
+    if (err) setTimeout(() => toast('📸 ' + err + ' Je continue sans les photos.', 9000), 3700);
+    else { saveToken(token); startPhoto(token, selPlace.lat, selPlace.lon, camera, renderer); toast('📸 Chargement des vrais bâtiments en 3D…', 4000); }
+  }
   $('#overlay').hidden = true;
   state.running = true;
   toast(`Bienvenue à <b>${selPlace.name}</b> ! ${selVeh.icon} Bonne balade 🚦`, 3500);
@@ -649,6 +725,8 @@ $('#bQual').onclick = cycleQuality;
 $('#bSnd').onclick = () => { state.muted = !state.muted; sfx.mute(state.muted); $('#bSnd').textContent = state.muted ? '🔇 Muet' : '🔊 Son'; };
 
 renderMenu();
+$('#ionToken').value = savedToken(); $('#photoOn').checked = !!savedToken();
+$('#forgetToken').onclick = () => { saveToken(''); $('#ionToken').value = ''; $('#photoOn').checked = false; };
 camera.position.set(0, 60, 120); camera.lookAt(0, 0, 0);
 applyQuality();
 requestAnimationFrame(loop);

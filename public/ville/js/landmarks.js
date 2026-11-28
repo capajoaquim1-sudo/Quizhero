@@ -22,6 +22,7 @@ export function buildLandmarks(){
     active.push({...L, x, z, obj});
   }
 }
+export function setLandmarksVisible(v){ for (const l of active) l.obj.visible = v; }
 export function clearLandmarks(){ for (const l of active) scene.remove(l.obj); active = []; }
 export function updateLandmarks(){
   for (const l of active) l.obj.userData.update?.();

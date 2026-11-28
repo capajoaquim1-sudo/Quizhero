@@ -7,7 +7,7 @@ import { buildNpcCar, NPC_HEAD, NPC_TAIL } from './vehicles.js';
 const rnd = mulberry(Date.now() & 0xffff);
 export const cars = [];
 const peds = [];
-let hooks = {honk(){}};
+let hooks = {honk(){}, ground(){ return null; }};
 export function setNpcHooks(h){ hooks = h; }
 
 /* ------------------------- outils de parcours ------------------------- */
@@ -47,6 +47,16 @@ function randomStart(ok, minD, maxD){
   return null;
 }
 
+// hauteur du sol (collines) en mode photos 3D
+function groundY(a, dt){
+  if ((a.gT -= dt) > 0) return;
+  const h = hooks.ground(a.x, a.z, a.y);
+  if (h === undefined) return;            // pas de budget ce tour-ci
+  a.gT = .35 + rnd()*.2;
+  if (h === null){ if (!state.photoReady) a.y = 0; return; }
+  a.y = Math.abs(h - a.y) > 6 ? h : a.y + (h - a.y)*.6;
+}
+
 /* ------------------------------ voitures ------------------------------ */
 function spawnCar(){
   const st = randomStart(carRoad, 70, 260); if (!st) return;
@@ -54,7 +64,7 @@ function spawnCar(){
   const r = rnd();
   const kind = big && r < .07 ? 'bus' : state.place?.id === 'newyork' && r < .3 ? 'taxi' : r < .45 ? 'sedan' : r < .68 ? 'hatch' : r < .88 ? 'suv' : 'van';
   const v = buildNpcCar(kind, rnd);
-  const c = {...st, v, len:v.len, wid:v.wid, speed:0, vmax:(ROAD_SPEED[st.rd.kind] || 8)*(.85 + rnd()*.25), x:0, z:0, h:0, wait:0, honked:0, next:null};
+  const c = {...st, y:player.y, gT:0, v, len:v.len, wid:v.wid, speed:0, vmax:(ROAD_SPEED[st.rd.kind] || 8)*(.85 + rnd()*.25), x:0, z:0, h:0, wait:0, honked:0, next:null};
   place(c, true);
   cars.push(c);
 }
@@ -120,7 +130,8 @@ function updateCars(dt){
     }
     if (c.dead){ removeCar(k); continue; }
     place(c, false);
-    c.v.root.position.set(c.x, 0, c.z); c.v.root.rotation.y = c.h;
+    groundY(c, dt);
+    c.v.root.position.set(c.x, c.y, c.z); c.v.root.rotation.y = c.h;
     for (const w of c.v.wheels) w.rotation.x += c.speed*dt/w.userData.r;
   }
   NPC_HEAD.emissiveIntensity = .2 + state.night*2.5;
@@ -153,7 +164,7 @@ function spawnPed(){
   const st = randomStart(pedRoad, 25, 150); if (!st) return;
   const kid = rnd() < .18;
   const p = {...st, ped:true, side: rnd() < .5 ? 1 : -1, speed:(kid ? 1.5 : 1.15) + rnd()*.5, phase:rnd()*6, x:0, z:0, h:0,
-    scale: kid ? .62 + rnd()*.1 : .92 + rnd()*.16, dx:0, dz:0, jump:0, chk:0,
+    scale: kid ? .62 + rnd()*.1 : .92 + rnd()*.16, dx:0, dz:0, jump:0, chk:0, y:player.y, gT:0,
     col:{skin:new THREE.Color(SKIN[Math.floor(rnd()*SKIN.length)]), top:new THREE.Color(TOP[Math.floor(rnd()*TOP.length)]),
       bottom:new THREE.Color(BOTTOM[Math.floor(rnd()*BOTTOM.length)]), hair:new THREE.Color(HAIR[Math.floor(rnd()*HAIR.length)])}};
   setPedOffset(p); place(p, true);
@@ -187,13 +198,14 @@ function updatePeds(dt){
     place(p, false);
     if ((p.chk -= dt) < 0){ p.chk = .4; if (insideAnyBuilding(p.x, p.z)){ p.off *= .5; if (Math.abs(p.off) < .5) p.dir = -p.dir; } }
     p.x += p.dx; p.z += p.dz;
+    groundY(p, dt);
     p.phase += dt*p.speed*5.2*stop;
   }
   // matrices des membres
   const M = pedMesh; let n = 0;
   for (const p of peds){
     const sw = Math.sin(p.phase)*.55, y = p.jump > 0 ? Math.sin(p.jump/.5*Math.PI)*.45 : Math.abs(Math.sin(p.phase))*.03;
-    m4.makeRotationY(p.h).setPosition(p.x, y, p.z); m4.multiply(mS.makeScale(p.scale, p.scale, p.scale));
+    m4.makeRotationY(p.h).setPosition(p.x, p.y + y, p.z); m4.multiply(mS.makeScale(p.scale, p.scale, p.scale));
     const put = (mesh, idx, px, py, pz, rot, color) => {
       mP.makeTranslation(px, py, pz); if (rot) mP.multiply(mR.makeRotationX(rot));
       mesh.setMatrixAt(idx, mP.premultiply(m4)); mesh.setColorAt(idx, color);

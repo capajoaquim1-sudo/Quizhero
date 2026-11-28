@@ -43,13 +43,13 @@ export const state = {
   origin: {lat:0, lon:0}, mLat:111320, mLon:111320,
   gen: 0, running: false, quality: isTouch ? 'low' : 'med',
   camMode: 0, dayMode: 0, lights: null, radarOn: true, muted: false, bigMap: false,
-  night: 0, dayF: 1, time: 0, driveLeft: false,
+  night: 0, dayF: 1, time: 0, driveLeft: false, photo: false, photoReady: false,
 };
 export function toLocal(lat, lon){ return [(lon - state.origin.lon) * state.mLon, -(lat - state.origin.lat) * state.mLat]; }
 export function toLatLon(x, z){ return [state.origin.lat - z / state.mLat, state.origin.lon + x / state.mLon]; }
 
 export const scene = new THREE.Scene();
-export const player = {x:0, z:0, h:0, v:0, steer:0, veh:null, camH:0, braking:false};
+export const player = {x:0, y:0, z:0, h:0, v:0, steer:0, veh:null, camH:0, braking:false};
 
 // uniformes partagés par tous les shaders animés
 export const U = {

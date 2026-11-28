@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { state, scene, player, U, hash32, mulberry, pointInPoly, ringArea, toLocal, toLatLon, toast, clamp, QUALITY } from './core.js';
 import { getTextures, FACADE_STYLES } from './textures.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { landmarkExcludes, buildLandmarks, clearLandmarks } from './landmarks.js';
+import { landmarkExcludes, buildLandmarks, clearLandmarks, setLandmarksVisible } from './landmarks.js';
 
 export const T = 400;                 // taille d'une tuile (m)
 const CELL = 25;                      // grille de collision
@@ -67,7 +67,7 @@ const POI_ICONS = {
 };
 
 /* -------------------------------------------------------------------- */
-let MAT = null;
+let MAT = null, groundMesh = null, osmVisible = true;
 function windowShader(mat, cells, litProb, emi, always = false){
   mat.onBeforeCompile = sh => {
     sh.uniforms.uNight = U.uNight; sh.uniforms.uTime = U.uTime;
@@ -137,7 +137,7 @@ function initMaterials(){
   const g = new THREE.PlaneGeometry(9000*3, 9000*3);
   const tg = tx.ground.ground.clone(); tg.repeat.set(9000*3/9, 9000*3/9); tg.needsUpdate = true;
   const ground = new THREE.Mesh(g, new THREE.MeshStandardMaterial({map:tg, color:'#b6b3a8', roughness:.95}));
-  ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground);
+  ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground); groundMesh = ground;
   return MAT;
 }
 export function worldMaterials(){ return initMaterials(); }
@@ -805,7 +805,7 @@ function installTile(key, i, j, d, fake){
   const t = tiles.get(key); if (!t) return;
   t.data = d; t.fake = fake; t.status = 'ready'; t.ids = d.ids;
   for (const b of d.buildings){ b.tile = key; gridAdd(b); }
-  t.group = buildTile(d, i, j); scene.add(t.group);
+  t.group = buildTile(d, i, j); t.group.visible = osmVisible; scene.add(t.group);
   // petits obstacles : troncs et lampadaires
   for (let k = 0; k < (d.treeList || []).length; k += 2){ const x = d.treeList[k], z = d.treeList[k+1], s = .25;
     gridAdd({ring:[x-s,z-s, x+s,z-s, x+s,z+s, x-s,z+s], minx:x-s, maxx:x+s, minz:z-s, maxz:z+s, tile:key, small:true}); }
@@ -919,7 +919,7 @@ export async function loadCityWater(){
     }
   }
   const m = G.mesh(M.water); if (!m) return;
-  cityWaterGroup = new THREE.Group(); cityWaterGroup.add(m); scene.add(cityWaterGroup);
+  cityWaterGroup = new THREE.Group(); cityWaterGroup.add(m); cityWaterGroup.visible = osmVisible; scene.add(cityWaterGroup);
 }
 export function inWater(x, z){
   for (const w of waterPolys){
@@ -963,7 +963,7 @@ function labelTexture(p){
   if (labelTex.size > 120){ const [k0, t0] = labelTex.entries().next().value; t0.dispose(); labelTex.delete(k0); }
   return t;
 }
-export function updateLabels(cam){
+export function updateLabels(cam, yOff = 0){
   if (!labelPool.length) for (let k = 0; k < 16; k++){
     const s = new THREE.Sprite(new THREE.SpriteMaterial({transparent:true, depthWrite:false, fog:false})); s.visible = false; s.renderOrder = 10; scene.add(s); labelPool.push(s);
   }
@@ -981,7 +981,7 @@ export function updateLabels(cam){
     const [, d, p] = c, t = labelTexture(p);
     if (s.material.map !== t){ s.material.map = t; s.material.needsUpdate = true; }
     const h = 1.6 + d*.018; s.scale.set(h*t.userData.aspect, h, 1);
-    s.position.set(p.x, p.y + h*.5, p.z); s.visible = true;
+    s.position.set(p.x, p.y + h*.5 + yOff, p.z); s.visible = true;
   });
   return cand;
 }
@@ -1015,4 +1015,12 @@ export function clearWorld(){
   clearLandmarks();
 }
 export function startWorld(){ buildLandmarks(); }
+// en mode photos 3D, on cache la ville dessinée (elle reste pour les collisions)
+export function setOsmVisible(v){
+  if (v === osmVisible) return; osmVisible = v;
+  for (const t of tiles.values()) if (t.group) t.group.visible = v;
+  if (groundMesh) groundMesh.visible = v;
+  if (cityWaterGroup) cityWaterGroup.visible = v;
+  setLandmarksVisible(v);
+}
 export { tileKey };
