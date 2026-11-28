@@ -34,16 +34,17 @@ function facade(style){
   gr.fillStyle = '#e6e6e6'; gr.fillRect(0, 0, S, S);
   const win = (x, y, w, h, o = {}) => {
     const f = o.frame ?? 6;
-    if (f){ g.fillStyle = o.frameCol ?? '#f2efe8'; g.fillRect(x - f, y - f, w + 2*f, h + 2*f); }
+    if (f){ g.fillStyle = o.frameCol ?? '#f2efe8'; g.fillRect(x - f, y - f, w + 2*f, h + 2*f); gr.fillStyle = '#fafafa'; gr.fillRect(x - f, y - f, w + 2*f, h + 2*f); }
     glassFill(g, x, y, w, h, o.tone);
     if (o.cross !== false){ g.fillStyle = o.frameCol ?? '#f2efe8'; g.fillRect(x + w/2 - 2, y, 4, h); g.fillRect(x, y + h*.38, w, 3); }
     ge.fillStyle = '#fff'; ge.fillRect(x, y, w, h);
     gr.fillStyle = '#141414'; gr.fillRect(x, y, w, h);
-    if (o.sill){ g.fillStyle = o.sill; g.fillRect(x - f - 4, y + h + f, w + 2*f + 8, 7); }
+    if (o.sill){ g.fillStyle = o.sill; g.fillRect(x - f - 4, y + h + f, w + 2*f + 8, 7); gr.fillStyle = '#ffffff'; gr.fillRect(x - f - 4, y + h + f, w + 2*f + 8, 7); }
   };
   switch (style){
     case 'stone': { // pierre de taille (Paris, Genève…)
       g.fillStyle = '#ece3d2'; g.fillRect(0, 0, S, S);
+      gr.fillStyle = '#cdcdcd'; for (let y = 0; y < S; y += 26){ gr.fillRect(0, y, S, 2); for (let x = (y/26) % 2 ? 0 : 40; x < S; x += 80) gr.fillRect(x, y, 2, 26); }
       g.strokeStyle = '#d3c7b1'; g.lineWidth = 2;
       for (let y = 0; y < S; y += 26){ g.beginPath(); g.moveTo(0, y); g.lineTo(S, y); g.stroke();
         for (let x = (y/26) % 2 ? 0 : 40; x < S; x += 80){ g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 26); g.stroke(); } }
@@ -63,6 +64,7 @@ function facade(style){
       g.fillStyle = '#8a4b38'; g.fillRect(0, 0, S, S);
       for (let y = 0; y < S; y += 12) for (let x = (y/12) % 2 ? -14 : 0; x < S; x += 28){
         const k = rnd(); g.fillStyle = `rgb(${130 + k*40|0},${62 + k*22|0},${48 + k*16|0})`; g.fillRect(x + 1, y + 1, 26, 10); }
+      gr.fillStyle = '#c4c4c4'; for (let y = 0; y < S; y += 12){ gr.fillRect(0, y, S, 1); for (let x = (y/12) % 2 ? -14 : 0; x < S; x += 28) gr.fillRect(x, y, 1, 12); }
       for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++){
         const x = fx*C + 34, y = fy*C + 18;
         g.fillStyle = '#d9d2c4'; g.fillRect(x - 10, y - 12, 80, 10);
@@ -100,15 +102,31 @@ function facade(style){
       ge.fillStyle = '#fff'; for (let y = 0; y < S; y += 128) ge.fillRect(0, y, S, 118);
       gr.fillStyle = '#0a0a0a'; gr.fillRect(0, 0, S, S); gr.fillStyle = '#888'; for (let y = 0; y < S; y += 128) gr.fillRect(0, y + 120, S, 8);
       break; }
-    case 'house': { // maison
-      g.fillStyle = '#f3eee4'; g.fillRect(0, 0, S, S);
+    case 'house': { // maison : crépi, fenêtres à volets, porte d'entrée (travée 2 du rez-de-chaussée)
+      g.fillStyle = '#f1ece3'; g.fillRect(0, 0, S, S);
+      g.fillStyle = '#d9d2c5'; g.fillRect(0, S - 22, S, 22); gr.fillStyle = '#d2d2d2'; gr.fillRect(0, S - 22, S, 22);   // soubassement
       for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++){
-        if ((fx + fy) % 2) continue;
-        const x = fx*C + 38, y = fy*C + 26;
-        win(x, y, 52, 64, {frameCol:'#ffffff', sill:'#cfc9bd', frame:5});
-        g.fillStyle = '#7a4e33'; g.fillRect(x - 24, y - 2, 18, 68); g.fillRect(x + 58, y - 2, 18, 68);
+        const x = fx*C + 40, y = fy*C + 24;
+        if (fx === 1 && fy === 3){
+          g.fillStyle = '#cfc6b6'; g.fillRect(x - 8, y - 2, 64, 108);
+          const dg = g.createLinearGradient(x, 0, x + 48, 0); dg.addColorStop(0, '#5b3a24'); dg.addColorStop(1, '#7a5134');
+          g.fillStyle = dg; g.fillRect(x, y + 4, 48, 100);
+          g.strokeStyle = '#3f2818'; g.lineWidth = 2; g.strokeRect(x + 6, y + 12, 36, 36); g.strokeRect(x + 6, y + 56, 36, 40);
+          g.fillStyle = '#c9a646'; g.fillRect(x + 38, y + 56, 5, 5);
+          gr.fillStyle = '#9a9a9a'; gr.fillRect(x, y + 4, 48, 100);
+          continue;
+        }
+        win(x, y, 48, 66, {frameCol:'#ffffff', sill:'#cfc9bd', frame:4});
+        const sh = ['#3f5f46', '#6b4a32', '#55606b', '#8b8b85', '#7d2f2a'][(fx*7 + fy*3 + 1) % 5];
+        if ((fx + fy*2) % 3 !== 2){
+          for (const sx of [x - 26, x + 54]){
+            g.fillStyle = sh; g.fillRect(sx, y - 3, 20, 72);
+            g.fillStyle = '#00000030'; for (let k = 0; k < 72; k += 6) g.fillRect(sx, y - 3 + k, 20, 2);
+            gr.fillStyle = '#f2f2f2'; gr.fillRect(sx, y - 3, 20, 72);
+          }
+        }
       }
-      grain(g, S, S, 22, rnd); break; }
+      grain(g, S, S, 20, rnd); break; }
     case 'school': { // école : grandes baies + bandeau coloré
       g.fillStyle = '#f4ead3'; g.fillRect(0, 0, S, S);
       for (let fy = 0; fy < 4; fy++){
@@ -138,9 +156,19 @@ function facade(style){
       }
       grain(g, S, S, 10, rnd); break; }
   }
-  return {map: tex(c), emi: tex(e), rough: tex(r, false)};
+  return {map: tex(c), emi: tex(e), rough: tex(r, false), normal: tex(heightToNormal(gr, 3.2), false)};
 }
 
+// relief : les zones sombres de la carte de hauteur sont en creux (vitres, joints)
+function heightToNormal(g, k){
+  const d = g.getImageData(0, 0, S, S).data, [c, o] = cv(), out = o.createImageData(S, S), q = out.data;
+  const H = (x, y) => d[(((y + S) % S)*S + ((x + S) % S))*4]/255;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++){
+    const nx = -(H(x + 1, y) - H(x - 1, y))*k, ny = (H(x, y + 1) - H(x, y - 1))*k, l = Math.hypot(nx, ny, 1), i = (y*S + x)*4;
+    q[i] = (nx/l*.5 + .5)*255; q[i+1] = (ny/l*.5 + .5)*255; q[i+2] = (1/l*.5 + .5)*255; q[i+3] = 255;
+  }
+  o.putImageData(out, 0, 0); return c;
+}
 function roofTex(kind){
   const rnd = mulberry(kind.length * 31 + 7), [c, g] = cv(256, 256);
   if (kind === 'tiles' || kind === 'slate'){
@@ -174,6 +202,12 @@ function groundTex(kind){
       g.fillStyle = '#5d8a3e'; g.fillRect(0, 0, N, N);
       for (let k = 0; k < 9000; k++){ const v = rnd(); g.fillStyle = v < .5 ? '#4e7a33' : v < .85 ? '#6f9c48' : '#86ad57'; g.fillRect(rnd()*N, rnd()*N, 2, 4 + rnd()*5); }
       grain(g, N, N, 16, rnd, false); break;
+    case 'terrain': // sol naturel entre les bâtiments : herbe rase et terre
+      g.fillStyle = '#6f7d4c'; g.fillRect(0, 0, N, N);
+      for (let k = 0; k < 160; k++){ const v = rnd(); g.fillStyle = v < .5 ? 'rgba(120,104,72,.25)' : v < .8 ? 'rgba(84,104,52,.3)' : 'rgba(150,150,120,.2)';
+        g.beginPath(); g.ellipse(rnd()*N, rnd()*N, 10 + rnd()*50, 8 + rnd()*30, rnd()*3, 0, 7); g.fill(); }
+      for (let k = 0; k < 7000; k++){ const v = rnd(); g.fillStyle = v < .5 ? '#5f6f3c' : v < .85 ? '#7b8a52' : '#8f8a66'; g.fillRect(rnd()*N, rnd()*N, 1.5, 2 + rnd()*3); }
+      grain(g, N, N, 14, rnd, false); break;
     case 'ground':
       g.fillStyle = '#9c9a90'; g.fillRect(0, 0, N, N);
       for (let y = 0; y < N; y += 128) for (let x = 0; x < N; x += 128){ const k = rnd()*16 - 8; g.fillStyle = `rgb(${160 + k|0},${158 + k|0},${148 + k|0})`; g.fillRect(x + 2, y + 2, 124, 124); }
@@ -204,6 +238,27 @@ function glowTex(){
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+// bouquet de feuilles avec transparence (pour les arbres)
+function leavesTex(){
+  const N = 256, [c, g] = cv(N, N), rnd = mulberry(77);
+  g.clearRect(0, 0, N, N);
+  g.strokeStyle = '#4a3a28'; g.lineWidth = 3;
+  for (let k = 0; k < 7; k++){ g.beginPath(); g.moveTo(N/2, N - 10); g.quadraticCurveTo(N*(.2 + rnd()*.6), N*.5, N*(.1 + rnd()*.8), N*(.08 + rnd()*.4)); g.stroke(); }
+  for (let k = 0; k < 900; k++){
+    const a = rnd()*Math.PI*2, rr = Math.sqrt(rnd())*N*.46, x = N/2 + Math.cos(a)*rr, y = N/2 + Math.sin(a)*rr*.92;
+    const l = 7 + rnd()*7, v = rnd();
+    g.fillStyle = v < .35 ? '#3d5e24' : v < .7 ? '#4f7530' : v < .92 ? '#6a8f3c' : '#88a94f';
+    g.save(); g.translate(x, y); g.rotate(rnd()*Math.PI*2); g.beginPath(); g.ellipse(0, 0, l, l*.42, 0, 0, Math.PI*2); g.fill(); g.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+// ombre douce sous les véhicules
+function blobTex(){
+  const [c, g] = cv(128, 128), gr = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(0,0,0,.85)'); gr.addColorStop(.55, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+}
+
 export const FACADE_STYLES = ['stone', 'brick', 'plaster', 'modern', 'glass', 'house', 'school', 'industrial', 'shop'];
 let cache = null;
 export function getTextures(){
@@ -211,8 +266,10 @@ export function getTextures(){
   cache = {facades:{}, roofs:{}, ground:{}};
   for (const s of FACADE_STYLES) cache.facades[s] = facade(s);
   for (const k of ['flat', 'tiles', 'slate']) cache.roofs[k] = roofTex(k);
-  for (const k of ['asphalt', 'paving', 'grass', 'ground']) cache.ground[k] = groundTex(k);
+  for (const k of ['asphalt', 'paving', 'grass', 'ground', 'terrain']) cache.ground[k] = groundTex(k);
   cache.waterN = waterNormals();
   cache.glow = glowTex();
+  cache.leaves = leavesTex();
+  cache.blob = blobTex();
   return cache;
 }

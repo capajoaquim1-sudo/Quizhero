@@ -1,6 +1,12 @@
 // Modèles 3D des véhicules (joueur et PNJ)
 import * as THREE from 'three';
 import { scene } from './core.js';
+import { getTextures } from './textures.js';
+let blobMat = null;
+function blob(parent, len, wid){
+  blobMat ??= new THREE.MeshBasicMaterial({map:getTextures().blob, transparent:true, depthWrite:false, opacity:.7, polygonOffset:true, polygonOffsetFactor:-6, polygonOffsetUnits:-6});
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(wid*1.7, len*1.2), blobMat); m.rotation.x = -Math.PI/2; m.position.y = .03; m.renderOrder = 1; parent.add(m); return m;
+}
 
 export const VEHICLES = [
   {id:'train',  name:'Petit train',      icon:'🚂', ds:'Loco + 3 wagons, 50 km/h', len:4.6, wid:2.1, maxV:14, accel:2.6, brake:7,  wb:2.8, steer:.62, eng:55,  horn:'train'},
@@ -171,6 +177,7 @@ export function buildVehicle(spec){
       break; }
   }
   addSpot(v, spec.len);
+  blob(g, spec.len, spec.wid);
   buildCockpit(v, spec);
   scene.add(g);
   return v;
@@ -201,6 +208,7 @@ export function buildNpcCar(kind, rnd){
   }
   if (kind !== 'bus'){ carWheels(v, g, {len, wid, r: kind === 'suv' ? .38 : .33}); lightsOn(v, g, wid, len, .85, .34, true); }
   v.len = len; v.wid = wid;
+  blob(g, len, wid);
   scene.add(g);
   return v;
 }
@@ -257,12 +265,22 @@ function buildCockpit(v, spec){
   }
   const dashM = new THREE.MeshStandardMaterial({color:'#202328', roughness:.75}), trim = new THREE.MeshStandardMaterial({color:'#121315', roughness:.5});
   const dz0 = c.eyeZ + .5, dz1 = c.dashZ1;
-  const dash = new THREE.Mesh(new THREE.BoxGeometry(W - .16, .26, Math.max(.3, dz1 - dz0)), dashM); dash.position.set(0, c.dashTop - .13, (dz0 + dz1)/2); g.add(dash);
-  const lip = new THREE.Mesh(new THREE.BoxGeometry(W - .16, .06, .08), trim); lip.position.set(0, c.dashTop, dz0 + .02); g.add(lip);
-  // compteur
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(.46, .1, .22), trim); hood.position.set(side, c.dashTop + .04, dz0 + .1); g.add(hood);
+  // planche de bord : dessus incliné vers le pare-brise, face arrondie côté conducteur
+  const dl = Math.max(.3, dz1 - dz0), dash = new THREE.Mesh(new THREE.BoxGeometry(W - .16, .14, dl), dashM);
+  dash.position.set(0, c.dashTop - .1, dz0 + dl/2 + .06); dash.rotation.x = .08; g.add(dash);
+  const roll = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, W - .18, 16), dashM); roll.rotation.z = Math.PI/2; roll.position.set(0, c.dashTop - .1, dz0 + .08); g.add(roll);
+  // bas de planche (genoux) et plancher
+  const low = new THREE.Mesh(new THREE.BoxGeometry(W - .16, Math.max(.2, c.dashTop - .17 - .25), Math.max(.3, dz1 - dz0 - .1)), dashM);
+  low.position.set(0, (c.dashTop - .17 + .25)/2, dz0 + .15 + Math.max(.3, dz1 - dz0 - .1)/2); g.add(low);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(W - .1, .04, 2.4), new THREE.MeshStandardMaterial({color:'#1b1c1e', roughness:.95})); floor.position.set(0, .28, c.eyeZ); g.add(floor);
+  // visière arrondie au-dessus du compteur
+  const brow = new THREE.Mesh(new THREE.TorusGeometry(.115, .022, 8, 24, Math.PI), trim); brow.position.set(side, c.dashTop - .02, dz0 + .02); g.add(brow);
+  // écran central
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.24, .14), new THREE.MeshBasicMaterial({color:'#0e2236', toneMapped:false}));
+  scr.position.set(c.center ? .35 : 0, c.dashTop - .06, dz0 + .07); scr.rotation.set(-.3, Math.PI, 0); g.add(scr);
+  const scr2 = new THREE.Mesh(new THREE.PlaneGeometry(.2, .03), new THREE.MeshBasicMaterial({color:'#3dd6ff', toneMapped:false})); scr2.position.set(scr.position.x, c.dashTop - .03, dz0 + .066); scr2.rotation.copy(scr.rotation); g.add(scr2);
   const dial = new THREE.Mesh(new THREE.CircleGeometry(.085, 32), new THREE.MeshBasicMaterial({map:dialTexture(Math.round(spec.maxV*3.6/20)*20), toneMapped:false}));
-  dial.position.set(side, c.dashTop - .03, dz0 - .005); dial.rotation.y = Math.PI; dial.rotation.x = -.25; g.add(dial);
+  dial.position.set(side, c.dashTop - .07, dz0 + .015); dial.rotation.y = Math.PI; dial.rotation.x = -.25; g.add(dial);
   const needlePivot = new THREE.Group(); needlePivot.position.copy(dial.position); needlePivot.rotation.copy(dial.rotation); g.add(needlePivot);
   const needle = new THREE.Mesh(new THREE.BoxGeometry(.006, .07, .002), new THREE.MeshBasicMaterial({color:'#ff3b30', toneMapped:false})); needle.position.y = .03; needle.position.z = .003;
   const nh = new THREE.Group(); nh.add(needle); needlePivot.add(nh);
