@@ -832,40 +832,53 @@ function unloadTile(key, t){
   tiles.delete(key);
 }
 
-let loading = false;
-export function isLoading(){ return loading; }
+let active = 0, gotReal = false;
+const retryAt = new Map();
+export function isLoading(){ return active > 0; }
 export async function pumpTiles(){
-  if (loading || !state.running) return;
-  const [ci, cj] = tileOf(player.x, player.z);
+  if (!state.running) return;
+  const [ci, cj] = tileOf(player.x, player.z), now = performance.now();
   const want = [];
-  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++){
+  // charge la zone autour du joueur (et un peu plus loin devant quand il roule vite)
+  const R = Math.abs(player.v) > 12 ? 2 : 1;
+  for (let di = -R; di <= R; di++) for (let dj = -R; dj <= R; dj++){
     const i = ci + di, j = cj + dj, k = tileKey(i, j);
-    if (!tiles.has(k)) want.push([Math.hypot(i*T - player.x, j*T - player.z), i, j, k]);
+    if (tiles.has(k) || (retryAt.get(k) || 0) > now) continue;
+    const d = Math.hypot(i*T - player.x, j*T - player.z);
+    if (Math.max(Math.abs(di), Math.abs(dj)) === 2){ const fx = Math.sin(player.h), fz = Math.cos(player.h); if ((i*T - player.x)*fx + (j*T - player.z)*fz < 0) continue; }
+    want.push([d, i, j, k]);
   }
-  for (const [k, t] of tiles) if (Math.max(Math.abs(t.i - ci), Math.abs(t.j - cj)) > 2 && t.status === 'ready') unloadTile(k, t);
-  document.querySelector('#loading').style.opacity = want.length ? 1 : 0;
-  if (!want.length) return;
+  for (const [k, t] of tiles) if (Math.max(Math.abs(t.i - ci), Math.abs(t.j - cj)) > 3 && t.status === 'ready') unloadTile(k, t);
+  document.querySelector('#loading').style.opacity = (want.length || active) ? 1 : 0;
   want.sort((a, b) => a[0] - b[0]);
-  const [, i, j, k] = want[0];
-  await loadTile(i, j, k);
-  setTimeout(pumpTiles, 50);
+  while (active < 2 && want.length){
+    const [, i, j, k] = want.shift();
+    loadTile(i, j, k).then(() => setTimeout(pumpTiles, 30));
+  }
 }
 export async function loadTile(i, j, k = tileKey(i, j)){
-  loading = true;
+  active++;
   const gen = state.gen;
   tiles.set(k, {i, j, status:'loading'});
   let d = null, fake = false;
-  if (onlineFailed < 2){
-    const json = await fetchOverpass(tileQuery(i, j), gen);
-    if (gen !== state.gen){ loading = false; return; }
-    if (json){ onlineFailed = 0; d = parseOSM(json); } else onlineFailed++;
-  }
-  if (!d){
-    fake = true; d = fallbackData(i, j);
-    if (!state.warned){ state.warned = true; toast('⚠️ Impossible de télécharger la vraie carte (pas d’internet ?). Je t’affiche une ville imaginaire.', 6000); }
-  }
-  installTile(k, i, j, d, fake);
-  loading = false;
+  try {
+    if (onlineFailed < 3 || gotReal){
+      const json = await fetchOverpass(tileQuery(i, j), gen);
+      if (gen !== state.gen) return;
+      if (json){ onlineFailed = 0; gotReal = true; d = parseOSM(json); } else onlineFailed++;
+    }
+    if (!d && gotReal){
+      // la vraie carte marche, mais le serveur est surchargé : on réessaiera plus tard
+      tiles.delete(k); retryAt.set(k, performance.now() + 5000);
+      if (!state.busyWarned){ state.busyWarned = true; toast('⏳ Le serveur de cartes est très occupé, les rues arrivent un peu plus lentement…', 4000); }
+      return;
+    }
+    if (!d){
+      fake = true; d = fallbackData(i, j);
+      if (!state.warned){ state.warned = true; toast('⚠️ Impossible de télécharger la vraie carte (pas d’internet ?). Je t’affiche une ville imaginaire.', 6000); }
+    }
+    installTile(k, i, j, d, fake);
+  } finally { active--; }
 }
 
 /* ======================= grands lacs et fleuves ======================= */
@@ -893,7 +906,7 @@ export async function loadCityWater(){
   const gen = state.gen;
   if (cityWaterGroup){ scene.remove(cityWaterGroup); cityWaterGroup.traverse(o => o.geometry && o.geometry.dispose()); cityWaterGroup = null; }
   cityIds.clear();
-  if (onlineFailed >= 2) return;
+  if (onlineFailed >= 3 && !gotReal) return;
   const R = 3500, [n, w] = toLatLon(-R, -R), [s, e] = toLatLon(R, R);
   const b = `(${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)})`;
   const json = await fetchOverpass(`[out:json][timeout:60];(relation["natural"="water"]${b};relation["waterway"="riverbank"]${b};way["natural"="water"]["water"~"lake|river|reservoir|basin|canal"]${b};);out geom;`, gen, 60000);
@@ -1011,7 +1024,7 @@ export function updateWorld(dt){
 export function clearWorld(){
   for (const [k, t] of [...tiles]) if (t.status === 'ready') unloadTile(k, t); else tiles.delete(k);
   grid.clear(); loadedIds.clear(); roadNet.roads = []; roadNet.graph.clear(); signals.length = 0; waterPolys.length = 0;
-  onlineFailed = 0; loading = false;
+  onlineFailed = 0; active = 0; gotReal = false; retryAt.clear(); state.busyWarned = false;
   clearLandmarks();
 }
 export function startWorld(){ buildLandmarks(); }
