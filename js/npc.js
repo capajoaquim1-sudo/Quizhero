@@ -142,11 +142,11 @@ export function bumpCar(c){ c.speed = 0; c.wait = 3; }
 
 /* ------------------------------ piétons ------------------------------ */
 const PARTS = (() => {
-  const leg = new THREE.BoxGeometry(.15, .86, .17); leg.translate(0, -.43, 0);
-  const arm = new THREE.BoxGeometry(.1, .62, .11); arm.translate(0, -.31, 0);
-  const torso = new THREE.BoxGeometry(.42, .62, .24);
-  const head = new THREE.SphereGeometry(.12, 14, 10);
-  const hair = new THREE.SphereGeometry(.128, 12, 8, 0, Math.PI*2, 0, Math.PI*.55);
+  const leg = new THREE.CapsuleGeometry(.072, .7, 4, 10); leg.translate(0, -.43, 0);
+  const arm = new THREE.CapsuleGeometry(.048, .52, 4, 8); arm.translate(0, -.31, 0);
+  const torso = new THREE.CapsuleGeometry(.16, .3, 6, 12); torso.scale(1.3, 1, .78);
+  const head = new THREE.SphereGeometry(.115, 16, 12); head.scale(1, 1.12, 1);
+  const hair = new THREE.SphereGeometry(.123, 14, 10, 0, Math.PI*2, 0, Math.PI*.55);
   return {leg, arm, torso, head, hair};
 })();
 const SKIN = ['#f1c9a5', '#e0ac85', '#c68a5f', '#8d5a3b', '#5c3a26', '#f6d7bf'];

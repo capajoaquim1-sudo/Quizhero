@@ -99,7 +99,7 @@ function initMaterials(){
   MAT = {facade:{}};
   for (const s of FACADE_STYLES){
     const f = tx.facades[s];
-    const m = new THREE.MeshStandardMaterial({map:f.map, roughnessMap:f.rough, roughness:1, metalness: s === 'glass' ? .55 : .04,
+    const m = new THREE.MeshStandardMaterial({map:f.map, roughnessMap:f.rough, roughness:1, metalness: s === 'glass' ? .55 : .04, normalMap:f.normal, normalScale:new THREE.Vector2(1, 1),
       emissive:'#ffffff', emissiveMap:f.emi, emissiveIntensity:1, vertexColors:true, envMapIntensity: s === 'glass' ? 1.4 : .9});
     const meta = STYLE_META[s];
     windowShader(m, s === 'shop' ? [4, 1] : [meta[0], 4], s === 'glass' ? .55 : s === 'school' ? .15 : .42, s === 'shop' ? 1.3 : .95, s === 'shop');
@@ -117,7 +117,8 @@ function initMaterials(){
   MAT.water = off(new THREE.MeshStandardMaterial({color:'#1b4a66', roughness:.04, metalness:.15, normalMap:tx.waterN, normalScale:new THREE.Vector2(.5, .5), envMapIntensity:1.5}), -4);
   MAT.water.normalMap.repeat.set(1/14, 1/14);
   // arbres avec vent (shader)
-  MAT.crown = std({vertexColors:true, roughness:.85});
+  MAT.crown = std({vertexColors:true, roughness:.8, map:tx.leaves, alphaTest:.45, side:THREE.DoubleSide});
+  MAT.crownDepth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking, map:tx.leaves, alphaTest:.45, side:THREE.DoubleSide});
   MAT.crown.onBeforeCompile = sh => {
     sh.uniforms.uTime = U.uTime;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
@@ -135,8 +136,8 @@ function initMaterials(){
   MAT.pool = new THREE.MeshBasicMaterial({map:tx.glow, transparent:true, opacity:0, depthWrite:false, blending:THREE.AdditiveBlending, polygonOffset:true, polygonOffsetFactor:-8, polygonOffsetUnits:-8});
   MAT.bulb = new THREE.MeshBasicMaterial({color:'#ffffff', toneMapped:false});
   const g = new THREE.PlaneGeometry(9000*3, 9000*3);
-  const tg = tx.ground.ground.clone(); tg.repeat.set(9000*3/9, 9000*3/9); tg.needsUpdate = true;
-  const ground = new THREE.Mesh(g, new THREE.MeshStandardMaterial({map:tg, color:'#b6b3a8', roughness:.95}));
+  const tg = tx.ground.terrain.clone(); tg.repeat.set(9000*3/14, 9000*3/14); tg.needsUpdate = true;
+  const ground = new THREE.Mesh(g, new THREE.MeshStandardMaterial({map:tg, color:'#ffffff', roughness:.97}));
   ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground); groundMesh = ground;
   return MAT;
 }
@@ -146,31 +147,72 @@ export function worldMaterials(){ return initMaterials(); }
 const tileKey = (i, j) => i + ',' + j;
 export const tileOf = (x, z) => [Math.floor((x + T/2)/T), Math.floor((z + T/2)/T)];
 
-function buildingHeight(tags, id){
-  const p = v => { const f = parseFloat(String(v).replace(',', '.')); return isFinite(f) ? f : NaN; };
-  let h = p(tags.height);
-  if (!isFinite(h) && tags['building:levels']) h = p(tags['building:levels']) * 3.2 + 1;
-  if (isFinite(h) && h > 0) return Math.min(h, 900);
-  const r = (hash32(id) % 1000) / 1000, b = tags.building;
-  if (b === 'house' || b === 'detached' || b === 'semidetached_house' || b === 'bungalow') return 5.5 + r*2.5;
-  if (b === 'garage' || b === 'garages' || b === 'shed' || b === 'kiosk' || b === 'hut' || b === 'carport') return 2.8 + r;
-  if (b === 'church' || b === 'cathedral' || b === 'chapel') return 16 + r*8;
-  if (b === 'school' || b === 'kindergarten') return 7 + r*6;
-  if (state.place?.id === 'newyork') return 14 + r*24;
-  return 10 + r*11;
+const EURO = new Set(['geneve','zurich','lausanne','berne','paris','londres','berlin','amsterdam','lisbonne','porto','rome','madrid','barcelone','monaco','istanbul']);
+const pnum = v => { const f = parseFloat(String(v).replace(',', '.')); return isFinite(f) ? f : NaN; };
+const HOUSE = /^(house|detached|semidetached_house|bungalow|villa|farm|cabin|static_caravan|terrace|semi|chalet)$/;
+const SMALL = /^(garage|garages|shed|kiosk|hut|carport|greenhouse|toilets|container|bunker|allotment_house)$/;
+function explicitHeight(tags){
+  let h = pnum(tags.height);
+  if (!isFinite(h) && tags['building:levels']) h = pnum(tags['building:levels'])*3.1 + 1 + (pnum(tags['roof:levels']) || 0)*2.2;
+  return isFinite(h) && h > 0 ? Math.min(h, 900) : NaN;
 }
-function chooseStyle(tags, h, area, hs){
+// Hauteur probable quand OpenStreetMap ne la donne pas : selon le type, la taille et le nombre de bâtiments autour
+function guessHeight(tags, area, dens, r){
+  const b = tags.building;
+  if (HOUSE.test(b)) return b === 'terrace' ? 8 + r*3 : 5.6 + r*2.8;
+  if (SMALL.test(b)) return 2.6 + r*1.2;
+  if (/^(church|cathedral|chapel|mosque|temple|synagogue)$/.test(b)) return 14 + r*10;
+  if (/^(school|kindergarten)$/.test(b)) return 7 + r*5;
+  if (/^(industrial|warehouse|factory|hangar|barn|farm_auxiliary|manufacture)$/.test(b)) return 6 + r*5;
+  if (/^(retail|supermarket)$/.test(b)) return 5 + r*4;
+  if (area < 40) return 2.8 + r*1.4;
+  const id = state.place?.id, tall = id === 'newyork' ? 2 : ['tokyo','dubai','sanfran','sydney','montreal'].includes(id) ? 1.35 : 1;
+  const apt = /^(apartments|residential|flats|dormitory)$/.test(b);
+  if (!apt){
+    if (dens < .36 && area < 230) return 5.6 + r*3;                     // maison
+    if (dens < .22) return area < 700 ? 7.5 + r*4.5 : 8 + r*6;          // quartier de villas
+  }
+  if (dens < .36) return area < 450 ? 9 + r*6 : (11 + r*9)*Math.min(tall, 1.4);   // quartier mixte
+  return area < 80 ? 8 + r*5 : (14 + r*9)*tall;                         // centre-ville serré
+}
+function houseLike(tags, h, area){
+  const b = tags.building;
+  if (HOUSE.test(b)) return true;
+  if (/commercial|retail|office|industrial|warehouse|school|church|apartments|hospital|hotel/.test(b) || tags.shop || tags.amenity) return false;
+  return h <= 9.5 && area < 320;
+}
+function chooseStyle(tags, h, area, hs, isHouse){
   const b = tags.building, am = tags.amenity, mat = tags['building:material'] || tags['building:facade:material'];
   if (b === 'school' || b === 'kindergarten' || b === 'university' || b === 'college' || am === 'school' || am === 'kindergarten') return 'school';
   if (b === 'church' || b === 'cathedral' || b === 'chapel' || am === 'place_of_worship') return 'church';
   if (/industrial|warehouse|factory|hangar|garage|garages|shed|carport|service|storage_tank/.test(b)) return 'industrial';
   if (mat === 'glass') return 'glass'; if (mat === 'brick') return 'brick'; if (mat === 'stone' || mat === 'sandstone') return 'stone';
-  if (mat === 'concrete') return 'modern'; if (mat === 'plaster') return 'plaster';
-  if (/house|detached|semidetached_house|bungalow|farm|cabin/.test(b) || (area < 160 && h < 9)) return 'house';
+  if (mat === 'concrete') return 'modern'; if (mat === 'plaster') return isHouse ? 'house' : 'plaster';
+  if (isHouse) return ['londres', 'amsterdam', 'montreal', 'newyork'].includes(state.place?.id) && hs % 3 ? 'brick' : 'house';
   if (h > 60 || (h > 35 && (b === 'office' || b === 'commercial'))) return hs % 4 ? 'glass' : 'modern';
   const mix = CITY_MIX[state.place?.id] || ['plaster', 'modern', 'stone', 'brick'];
   return mix[hs % mix.length];
 }
+// densité de bâtiments autour de chaque bâtiment (rayon 60 m), corrigée au bord de la tuile
+function computeDensity(raw, i, j){
+  const C = 50, R = 60, g = new Map(), x0 = i*T - T/2, z0 = j*T - T/2;
+  for (const b of raw){ const k = Math.floor(b.cx/C) + ',' + Math.floor(b.cz/C); let a = g.get(k); if (!a) g.set(k, a = []); a.push(b); }
+  for (const b of raw){
+    let sum = 0; const ci = Math.floor(b.cx/C), cj = Math.floor(b.cz/C);
+    for (let u = ci - 1; u <= ci + 1; u++) for (let v = cj - 1; v <= cj + 1; v++){
+      const a = g.get(u + ',' + v); if (!a) continue;
+      for (const o of a){ const dx = o.cx - b.cx, dz = o.cz - b.cz; if (dx*dx + dz*dz < R*R) sum += Math.abs(o.a); }
+    }
+    let inside = 0, tot = 0;
+    for (let sx = -2; sx <= 2; sx++) for (let sz = -2; sz <= 2; sz++){
+      if (sx*sx + sz*sz > 4.5) continue; tot++;
+      const px = b.cx + sx*R/2.2, pz = b.cz + sz*R/2.2;
+      if (px >= x0 && px <= x0 + T && pz >= z0 && pz <= z0 + T) inside++;
+    }
+    b.dens = sum/(Math.PI*R*R*Math.max(.35, inside/tot));
+  }
+}
+const ROOF_ALIAS = {pyramidal:'hipped', 'half-hipped':'hipped', gambrel:'gabled', mansard:'hipped', saltbox:'gabled', skillion:'gabled', round:'gabled', dome:'hipped', onion:'hipped', gabled:'gabled', hipped:'hipped', flat:'flat'};
 
 function cleanRing(geom){
   const pts = [];
@@ -201,28 +243,45 @@ function poiFrom(tags){
 }
 
 /* -------------------------------------------------------------------- */
-function parseOSM(json){
+function parseOSM(json, ti = 0, tj = 0){
   const out = {buildings:[], roads:[], areas:[], trees:[], pois:[], crossings:[], signals:[], ids:[]};
   const tints = TINTS[cityTints(state.place.id)];
   const roofTiles = ['lisbonne','porto','rome','madrid','barcelone','monaco','istanbul'].includes(state.place.id);
   const take = uid => { if (loadedIds.has(uid) || cityIds.has(uid)) return false; loadedIds.add(uid); out.ids.push(uid); return true; };
+  const raw = [];
   const addBuilding = (ring, tags, id) => {
     if (ring.length < 6) return;
     const a = ringArea(ring); if (Math.abs(a) < 4) return;
     const [cx, cz] = centroid(ring);
     if (landmarkExcludes(cx, cz)) return;
-    const hs = hash32(id), h = buildingHeight(tags, id), area = Math.abs(a);
-    let style = chooseStyle(tags, h, area, hs);
-    const church = style === 'church'; if (church) style = 'stone';
-    let roof = tags['roof:shape'];
-    if (!roof) roof = (style === 'house' || (area < 380 && h < 16 && roofTiles && hs % 3)) ? (hs % 2 ? 'gabled' : 'hipped') : 'flat';
-    const tint = tags['building:colour'] || (style === 'brick' || style === 'glass' ? TINTS.white[hs % 4] : style === 'school' ? '#fff3d6' : tints[(hs >> 3) % tints.length]);
-    const roofTint = tags['roof:colour'] || (roof === 'flat' ? ['#ffffff', '#e8e8e8', '#d6d6d6', '#f2eee6'][(hs >> 5) % 4] : '#ffffff');
-    const shop = !!tags.shop || b2shop(tags.building) || (h >= 10 && ['stone','brick','plaster','modern'].includes(style) && hs % 5 < 3);
-    const bb = bboxOf(ring);
-    out.buildings.push({id, ring, area:a, h, style, church, roof, tint, roofTint, shop, seed:(hs % 9973)/9973, cx, cz, ...bb,
-      roofMat: roof === 'flat' ? 'flat' : (tags['roof:material'] === 'slate' || ['paris','londres','berlin','amsterdam','berne'].includes(state.place.id) && !roofTiles ? (hs % 3 ? 'slate' : 'tiles') : 'tiles')});
-    const p = poiFrom(tags); if (p) out.pois.push({...p, x:cx, z:cz, y:h + 4});
+    raw.push({ring, tags, id, a, cx, cz});
+  };
+  const finishBuildings = () => {
+    computeDensity(raw, ti, tj);
+    const id0 = state.place.id, euro = EURO.has(id0);
+    for (const {ring, tags, id, a, cx, cz, dens} of raw){
+      const hs = hash32(id), area = Math.abs(a), r = (hs % 1000)/1000;
+      let h = explicitHeight(tags); const known = isFinite(h);
+      if (!known) h = guessHeight(tags, area, dens, r);
+      const isHouse = houseLike(tags, h, area);
+      let style = chooseStyle(tags, h, area, hs, isHouse);
+      const church = style === 'church'; if (church) style = 'stone';
+      let roof = ROOF_ALIAS[tags['roof:shape']];
+      if (!roof){
+        if (isHouse) roof = hs % 100 < 55 ? 'gabled' : 'hipped';
+        else if (euro && h <= 24 && area < 1200 && !['glass', 'industrial', 'modern', 'school'].includes(style) && (hs >> 4) % 100 < 50) roof = hs % 2 ? 'hipped' : 'gabled';
+        else roof = 'flat';
+      }
+      const slateCity = ['paris', 'londres', 'berlin', 'amsterdam'].includes(id0);
+      const roofMat = roof === 'flat' ? 'flat' : tags['roof:material'] === 'slate' || tags['roof:material'] === 'metal' ? 'slate'
+        : tags['roof:material'] === 'roof_tiles' ? 'tiles' : slateCity ? (hs % 5 < 3 ? 'slate' : 'tiles') : (roofTiles || hs % 5) ? 'tiles' : 'slate';
+      const tint = tags['building:colour'] || (style === 'brick' || style === 'glass' ? TINTS.white[hs % 4] : style === 'school' ? '#fff3d6' : tints[(hs >> 3) % tints.length]);
+      const roofTint = tags['roof:colour'] || (roof === 'flat' ? ['#ffffff', '#e8e8e8', '#d6d6d6', '#f2eee6'][(hs >> 5) % 4] : ['#ffffff', '#efe2da', '#dccbc0', '#c9b6aa'][(hs >> 6) % 4]);
+      const shop = !isHouse && (!!tags.shop || b2shop(tags.building) || (h >= 10 && dens > .3 && ['stone','brick','plaster','modern'].includes(style) && hs % 5 < 3));
+      const bb = bboxOf(ring);
+      out.buildings.push({id, ring, area:a, h, style, church, roof, tint, roofTint, shop, isHouse, seed:(hs % 9973)/9973, cx, cz, ...bb, roofMat});
+      const p = poiFrom(tags); if (p) out.pois.push({...p, x:cx, z:cz, y:h + 4});
+    }
   };
   const b2shop = b => b === 'retail' || b === 'commercial' || b === 'supermarket';
   for (const el of json.elements || []){
@@ -281,6 +340,7 @@ function parseOSM(json){
       }
     }
   }
+  finishBuildings();
   return out;
 }
 const lerpN = (a, b, t) => a + (b - a)*t;
@@ -411,13 +471,15 @@ function buildBuilding(b, B, rnd){
   const wc = col(b.tint), seed = b.seed;
   const shopH = b.shop && H > 7 ? 4.2 : 0;
   const floors = Math.max(1, Math.round((H - shopH)/3.2));
+  let longest = 0, lmax = 0;
+  for (let i = 0; i < n; i++){ const j = (i + 1) % n, L = Math.hypot(r[2*j] - r[2*i], r[2*j+1] - r[2*i+1]); if (L > lmax){ lmax = L; longest = i; } }
   for (let i = 0; i < n; i++){
     const j = (i + 1) % n, ax = r[2*i], az = r[2*i+1], bx = r[2*j], bz = r[2*j+1];
     const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if (L < .05) continue;
     const nn = [sgn*dz/L, 0, -sgn*dx/L];
     // sens de lecture de la texture : de gauche à droite vu depuis la rue
     const flip = sgn > 0, bays = Math.max(1, Math.round(L/bayW));
-    let u0 = i*4, u1 = u0 + bays/cellsX; if (flip) [u0, u1] = [u1, u0];
+    let u0 = i*4 + (style === 'house' && i !== longest ? .5 : 0), u1 = u0 + bays/cellsX; if (flip) [u0, u1] = [u1, u0];
     if (shopH){
       const sb = Math.max(1, Math.round(L/4)); let s0 = i*4, s1 = s0 + sb/4; if (flip) [s0, s1] = [s1, s0];
       B.shop.quad([ax,0,az], [bx,0,bz], [bx,shopH,bz], [ax,shopH,az], nn, wc, [s0,0], [s1,0], [s1,1], [s0,1], seed);
@@ -439,7 +501,7 @@ function buildBuilding(b, B, rnd){
   const rc = col(b.roofTint);
   let roof = b.roof;
   const ob = (roof !== 'flat') ? obb(r) : null;
-  const rect = ob && Math.abs(b.area)/ob.area > .82;
+  const rect = ob && Math.abs(b.area)/ob.area > .78;
   if (roof !== 'flat' && !rect && !isConvex(r)) roof = 'flat';
   const RM = B['roof_' + (b.roofMat || 'tiles')];
   if (roof === 'flat'){
@@ -612,6 +674,12 @@ function buildTile(d, i, j){
     const G = ['grass', 'wood', 'pitch', 'cemetery'].includes(a.kind) ? grass : ground;
     for (const [x, yy, z] of f) G.flat([all[x].x, y, all[x].y], [all[yy].x, y, all[yy].y], [all[z].x, y, all[z].y], c, .12);
   }
+  // jardin (pelouse) autour de chaque maison
+  for (const b of d.buildings){
+    if (!b.isHouse) continue;
+    const m = 5.5, x0 = b.minx - m, x1 = b.maxx + m, z0 = b.minz - m, z1 = b.maxz + m, c = col(['#d9e3cc', '#cfdcc0', '#e2e8d4'][(b.id >>> 0) % 3]);
+    grass.flat([x0, .014, z0], [x1, .014, z0], [x1, .014, z1], c, .12); grass.flat([x0, .014, z0], [x1, .014, z1], [x0, .014, z1], c, .12);
+  }
   const meshes = [];
   for (const s of FACADE_STYLES) meshes.push(B[s].mesh(M.facade[s], true));
   meshes.push(B.plain.mesh(M.plain, true), B.roof_flat.mesh(M.roof.flat, true), B.roof_tiles.mesh(M.roof.tiles, true), B.roof_slate.mesh(M.roof.slate, true),
@@ -651,9 +719,9 @@ function buildTile(d, i, j){
     for (let k = 0; k < n; k++){
       const s = .75 + rnd()*.6; ps.set(okTrees[2*k], 0, okTrees[2*k+1]); qq.setFromAxisAngle(UPV, rnd()*6.28); sc.set(s, s*(.85 + rnd()*.35), s);
       m4.compose(ps, qq, sc); trunk.setMatrixAt(k, m4); crown.setMatrixAt(k, m4);
-      cc.setHSL(.22 + rnd()*.08, .45 + rnd()*.2, .26 + rnd()*.12); crown.setColorAt(k, cc);
+      cc.setHSL(.2 + rnd()*.07, .25 + rnd()*.25, .55 + rnd()*.25); crown.setColorAt(k, cc);
     }
-    trunk.castShadow = crown.castShadow = true; crown.receiveShadow = true;
+    trunk.castShadow = crown.castShadow = true; crown.receiveShadow = true; crown.customDepthMaterial = M.crownDepth;
     group.add(trunk, crown);
   }
   // ---- lampadaires ----
@@ -722,23 +790,31 @@ function onRoad(x, z, roads){ const s = nearestSeg(roads, x, z, 12); return s &&
 
 // géométries partagées
 const TREE_GEO = (() => {
-  const trunk = new THREE.CylinderGeometry(.13, .22, 3.4, 7); trunk.translate(0, 1.7, 0);
-  const parts = [], rnd = mulberry(99);
-  for (const [x, y, z, r] of [[0, 4.7, 0, 2.0], [.95, 4.1, .35, 1.45], [-.85, 4.2, -.45, 1.5], [.15, 5.7, -.2, 1.35], [-.3, 4.0, .9, 1.2]]){
-    const g = new THREE.IcosahedronGeometry(r, 2); g.deleteAttribute('normal'); g.deleteAttribute('uv');
-    const merged = mergeVertices(g), pa = merged.attributes.position;
-    for (let k = 0; k < pa.count; k++){
-      const vx = pa.getX(k), vy = pa.getY(k), vz = pa.getZ(k);
-      const n = 1 + .16*Math.sin(vx*3.1 + vz*2.3) + .1*Math.sin(vy*4.7 + vx*1.3) + (rnd() - .5)*.12;
-      pa.setXYZ(k, vx*n + x, vy*n*.9 + y, vz*n + z);
+  const trunk = new THREE.CylinderGeometry(.12, .22, 3.6, 7); trunk.translate(0, 1.8, 0);
+  // couronne : ~46 « cartes » de feuilles orientées au hasard, avec des normales arrondies (lumière douce)
+  const rnd = mulberry(99), pos = [], nor = [], uv = [], col = [], idx = [];
+  const C = new THREE.Vector3(0, 5.0, 0), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let k = 0; k < 46; k++){
+    const u = rnd()*2 - 1, a = rnd()*Math.PI*2, rr = Math.cbrt(rnd()), sx = Math.sqrt(1 - u*u);
+    const cx = Math.cos(a)*sx*rr*2.1, cy = u*rr*1.7, cz = Math.sin(a)*sx*rr*2.1, sz = 1.3 + rnd()*.9;
+    e.set(rnd()*Math.PI, rnd()*Math.PI, rnd()*Math.PI); q.setFromEuler(e);
+    const o = pos.length/3;
+    for (const [px, py, tu, tv] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]){
+      v.set(px*sz/2, py*sz/2, 0).applyQuaternion(q).add(new THREE.Vector3(cx, cy, cz).add(C));
+      pos.push(v.x, v.y, v.z);
+      n.copy(v).sub(C).normalize(); nor.push(n.x, n.y*1.2 + .2, n.z);
+      uv.push(tu, tv);
+      const ao = .45 + .55*Math.min(1, Math.max(0, (v.y - 3.4)/3.4))*(.75 + .25*Math.min(1, Math.hypot(v.x, v.z)/2));
+      col.push(ao, ao, ao);
     }
-    merged.computeVertexNormals(); parts.push(merged);
+    idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
   }
-  const crown = mergeGeometries(parts);
-  // ombrage interne : plus sombre en bas du feuillage
-  const pc = crown.attributes.position, cols = new Float32Array(pc.count*3);
-  for (let k = 0; k < pc.count; k++){ const ao = .55 + .45*Math.min(1, Math.max(0, (pc.getY(k) - 2.8)/3.6)); cols[3*k] = cols[3*k+1] = cols[3*k+2] = ao; }
-  crown.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  const crown = new THREE.BufferGeometry();
+  crown.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  crown.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  crown.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  crown.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  crown.setIndex(idx); crown.normalizeNormals && crown.normalizeNormals();
   return {trunk, crown};
 })();
 const LAMP_GEO = (() => {
@@ -865,7 +941,7 @@ export async function loadTile(i, j, k = tileKey(i, j)){
     if (onlineFailed < 3 || gotReal){
       const json = await fetchOverpass(tileQuery(i, j), gen);
       if (gen !== state.gen) return;
-      if (json){ onlineFailed = 0; gotReal = true; d = parseOSM(json); } else onlineFailed++;
+      if (json){ onlineFailed = 0; gotReal = true; d = parseOSM(json, i, j); } else onlineFailed++;
     }
     if (!d && gotReal){
       // la vraie carte marche, mais le serveur est surchargé : on réessaiera plus tard
@@ -963,13 +1039,13 @@ function buildTileCanvas(i, j, d){
 const labelPool = [], labelTex = new Map();
 function labelTexture(p){
   const key = p.icon + p.name; let t = labelTex.get(key); if (t) return t;
-  const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 44;
+  const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 40;
   g.font = `bold ${fs}px system-ui, sans-serif`;
   const w = Math.ceil(g.measureText(p.name).width) + fs*2.3; c.width = Math.min(1024, w); c.height = fs*1.7;
   g.font = `bold ${fs}px system-ui, sans-serif`;
-  const bg = p.prio >= 3 ? '#1d4ed8' : p.prio === 2 ? '#0f766e' : '#334155';
+  const bg = 'rgba(12,18,28,.72)';
   g.fillStyle = bg; g.beginPath(); g.roundRect(2, 2, c.width - 4, c.height - 4, 22); g.fill();
-  g.strokeStyle = '#ffffffaa'; g.lineWidth = 3; g.stroke();
+  g.strokeStyle = p.prio >= 3 ? 'rgba(255,200,90,.8)' : 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.stroke();
   g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(p.icon + ' ' + p.name, fs*.45, c.height/2 + 2);
   t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData = {aspect: c.width/c.height};
   labelTex.set(key, t);
@@ -984,7 +1060,7 @@ export function updateLabels(cam, yOff = 0){
   for (const t of tiles.values()){
     if (!t.data) continue;
     for (const p of t.data.pois){
-      const d = Math.hypot(p.x - player.x, p.z - player.z), range = p.prio >= 3 ? 380 : p.prio === 2 ? 200 : p.prio === 1 ? 75 : 0;
+      const d = Math.hypot(p.x - player.x, p.z - player.z), range = p.prio >= 3 ? 260 : p.prio === 2 ? 140 : p.prio === 1 ? 45 : 0;
       if (d < range && p.name) cand.push([d / (p.prio + 1), d, p]);
     }
   }
@@ -993,7 +1069,7 @@ export function updateLabels(cam, yOff = 0){
     const c = cand[k]; if (!c){ s.visible = false; return; }
     const [, d, p] = c, t = labelTexture(p);
     if (s.material.map !== t){ s.material.map = t; s.material.needsUpdate = true; }
-    const h = 1.6 + d*.018; s.scale.set(h*t.userData.aspect, h, 1);
+    const h = .9 + d*.012; s.scale.set(h*t.userData.aspect, h, 1);
     s.position.set(p.x, p.y + h*.5 + yOff, p.z); s.visible = true;
   });
   return cand;

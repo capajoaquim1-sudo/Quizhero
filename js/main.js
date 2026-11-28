@@ -9,7 +9,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js';
 import { tiles, T, MS, pumpTiles, loadTile, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
   roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible } from './world.js';
-import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, checkToken, savedToken, saveToken, attributions } from './photo.js';
+import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus } from './photo.js';
 import { updateLandmarks } from './landmarks.js';
 import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js';
 import { getTextures } from './textures.js';
@@ -307,6 +307,7 @@ function spawnAt(x, z, preferRoad = true){
   if (preferRoad){ const r = nearestRoad(x, z, 150); if (r){ x = r.x; z = r.z; h = r.h; } }
   [x, z] = freeSpot(x, z, h);
   Object.assign(player, {x, z, h, v:0, steer:0, camH:h});
+  if (photo.ready){ const gy = lowestAround(x, z); if (gy !== null) player.y = gy; }
   placeTrain(); snapCamera();
 }
 function backToRoad(){ const r = nearestRoad(player.x, player.z, 800); if (r){ player.h = r.h; spawnAt(r.x, r.z, false); toast('🛣️ Retour sur la route'); } }
@@ -543,7 +544,7 @@ function loop(now){
   if (!state.running){ render(); return; }
   physics(dt);
   updatePhoto();
-  if (photo.ready && !state.photoReady){ const h = groundAt(player.x, player.z, 0, true); if (typeof h === 'number') player.y = h; snapCamera(); toast('📸 Vrais bâtiments en 3D chargés !', 3000); }
+  if (photo.ready && !state.photoReady){ const h = lowestAround(player.x, player.z); if (typeof h === 'number') player.y = h; snapCamera(); toast('📸 Vrais bâtiments en 3D chargés !', 3000); }
   state.photoReady = photo.ready; setOsmVisible(!photo.ready);
   if (photo.ready){ const h = groundAt(player.x, player.z, player.y, true); if (typeof h === 'number') player.y += (h - player.y)*Math.min(1, dt*10); }
   else player.y = 0;
@@ -574,7 +575,16 @@ function loop(now){
   updateCamera(dt);
   sky.position.copy(camera.position); stars.position.copy(camera.position);
   clouds.position.x = camera.position.x; clouds.position.z = camera.position.z; clouds.material.uniforms.uOff.value.set(camera.position.x, -camera.position.z);
-  if ((tileT -= dt) < 0){ tileT = .5; pumpTiles(); }
+  if ((tileT -= dt) < 0){
+    tileT = .5; pumpTiles();
+    if (state.waitSpawn && tiles.get(tileKey(0, 0))?.status === 'ready'){
+      state.waitSpawn = false;
+      if (Math.hypot(player.x, player.z) < 40 && Math.abs(player.v) < 1.5) spawnAt(player.x, player.z, true);
+    }
+    const ps = photoStatus();
+    if (ps){ $('#loading').textContent = ps; $('#loading').style.opacity = 1; }
+    else if ($('#loading').textContent !== '⏳ Chargement des vraies maisons…') $('#loading').textContent = '⏳ Chargement des vraies maisons…';
+  }
   if ((labelT -= dt) < 0){ labelT = .4; lastPois = updateLabels(camera, player.y); }
   if ((waterT -= dt) < 0){ waterT = .25; if (inWater(player.x, player.z)){ sfx.splash(); toast('💦 Plouf ! Tu es tombé dans l’eau… retour sur la route !', 3000); backToRoad(); } }
   if ((hudT -= dt) < 0){
@@ -704,7 +714,8 @@ async function start(){
   if (player.veh){ scene.remove(player.veh.root); for (const w of player.veh.wagons) scene.remove(w.g); }
   if (samePlace){ player.veh = buildVehicle(selVeh); spawnAt(player.x, player.z, true); state.running = true; return; }
   lastCity = CITIES.includes(selPlace) ? selPlace : lastCity;
-  state.running = false; state.gen++; state.warned = false;
+  state.running = false; state.gen++; state.warned = false; state.waitSpawn = false;
+  const myGen = state.gen;
   clearNpc(); clearWorld(); stopPhoto(); state.photoReady = false; setOsmVisible(true);
   state.place = selPlace; state.driveLeft = !!selPlace.left;
   state.origin = {lat:selPlace.lat, lon:selPlace.lon};
@@ -715,16 +726,24 @@ async function start(){
   $('#overlay').hidden = false;
   $('#ovtxt').textContent = `${selPlace.flag} Téléchargement de ${selPlace.name}…`;
   $('#ovsub').textContent = 'Les vraies rues, maisons, écoles, parcs et arbres arrivent depuis OpenStreetMap (quelques secondes)';
-  await loadTile(0, 0, tileKey(0, 0));
-  updateSky(); spawnAt(0, 0, true);
-  // vraies photos 3D (si activé et clé fournie)
+  // vraies photos 3D (si activé et clé fournie) : lancées tout de suite, en même temps que la carte
   const token = ($('#ionToken').value || '').trim();
+  let photoErr = null, photoOK = false;
   if ($('#photoOn').checked && token){
     $('#ovsub').textContent = 'Vérification de ta clé Cesium…';
-    const err = await checkToken(token);
-    if (err) setTimeout(() => toast('📸 ' + err + ' Je continue sans les photos.', 9000), 3700);
-    else { saveToken(token); startPhoto(token, selPlace.lat, selPlace.lon, camera, renderer); toast('📸 Chargement des vrais bâtiments en 3D…', 4000); }
+    photoErr = await checkToken(token);
+    if (!photoErr){ saveToken(token); startPhoto(token, selPlace.lat, selPlace.lon, camera, renderer); photoOK = true; }
   }
+  $('#ovsub').textContent = photoOK ? '📸 Les vrais bâtiments en photo et les rues arrivent… (quelques secondes)' : 'Les vraies rues, maisons, écoles, parcs et arbres arrivent depuis OpenStreetMap (quelques secondes)';
+  // on n'attend pas plus de 20 secondes le serveur de cartes : on peut déjà rouler
+  const first = loadTile(0, 0, tileKey(0, 0));
+  const slow = await Promise.race([first.then(() => false), new Promise(r => setTimeout(() => r(true), 20000))]);
+  if (state.gen !== myGen) return;
+  updateSky();
+  if (slow){ state.waitSpawn = true; spawnAt(0, 0, false); setTimeout(() => toast('⏳ Le serveur de cartes est lent : les rues arrivent, tu peux déjà rouler.', 5000), 3700); }
+  else spawnAt(0, 0, true);
+  if (photoErr) setTimeout(() => toast('📸 ' + photoErr + ' Je continue sans les photos.', 9000), 3700);
+  else if (photoOK) setTimeout(() => toast('📸 Les vrais bâtiments en photo 3D arrivent…', 4000), 3700);
   $('#overlay').hidden = true;
   state.running = true;
   state.camMode = player.veh.cockpit && !['train', 'tractor'].includes(selVeh.id) ? 2 : 0; snapCamera();
@@ -757,4 +776,4 @@ $('#forgetToken').onclick = () => { saveToken(''); $('#ionToken').value = ''; $(
 camera.position.set(0, 60, 120); camera.lookAt(0, 0, 0);
 applyQuality();
 requestAnimationFrame(loop);
-window.__game = {state, player, tiles, keys, roadNet};
+window.__game = {state, player, tiles, keys, roadNet, photo, groundAt};
