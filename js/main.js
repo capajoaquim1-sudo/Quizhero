@@ -11,7 +11,9 @@ import { tiles, T, MS, pumpTiles, loadTile, nearby, rayStatic, raySegs, inWater,
   roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible } from './world.js';
 import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, checkToken, savedToken, saveToken, attributions } from './photo.js';
 import { updateLandmarks } from './landmarks.js';
-import { VEHICLES, buildVehicle } from './vehicles.js';
+import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js';
+import { getTextures } from './textures.js';
+setDriveSide(() => state.driveLeft);
 import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js';
 
 const CITIES = [
@@ -75,6 +77,8 @@ const stars = (() => {
       float tw = .65 + .35 * sin(uTime * (1.0 + vR * 3.0) + vR * 60.0); gl_FragColor = vec4(vec3(1.0, .97, .9) * 1.6, uNight * tw * (1.0 - d * 2.0)); }`});
   const s = new THREE.Points(g, m); s.frustumCulled = false; scene.add(s); return s;
 })();
+const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({map:getTextures().glow, color:'#fff6e0', transparent:true, depthWrite:false, fog:false, blending:THREE.AdditiveBlending}));
+sunGlow.scale.setScalar(1500); sunGlow.renderOrder = -1; scene.add(sunGlow);
 const moon = new THREE.Mesh(new THREE.SphereGeometry(70, 24, 16), new THREE.MeshBasicMaterial({color:'#f4f1e6', fog:false}));
 scene.add(moon);
 // nuages : bruit fractal animé dans un shader
@@ -308,7 +312,7 @@ function spawnAt(x, z, preferRoad = true){
 function backToRoad(){ const r = nearestRoad(player.x, player.z, 800); if (r){ player.h = r.h; spawnAt(r.x, r.z, false); toast('🛣️ Retour sur la route'); } }
 
 /* =========================== CAMÉRA =========================== */
-const CAMS = ['🎥 Poursuite', '🎥 Vue du dessus', '🎥 Conducteur', '🎥 Hélico', '🎥 Cinéma'];
+const CAMS = ['🎥 Poursuite', '🎥 Vue du dessus', '🎥 Intérieur (volant)', '🎥 Hélico', '🎥 Cinéma'];
 function cycleCam(){ state.camMode = (state.camMode + 1) % CAMS.length; toast(CAMS[state.camMode]); snapCamera(); }
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tv = new THREE.Vector3(), tl = new THREE.Vector3();
 function camTarget(){
@@ -317,7 +321,11 @@ function camTarget(){
     case 0: if (sp.id === 'train') return [P.x - fx*20, 9.5, P.z - fz*20, P.x + fx*8, 1.5, P.z + fz*8];
       { const d = sp.len*.9 + 6, hgt = 2.4 + sp.len*.2; return [P.x - fx*d, hgt, P.z - fz*d, P.x + fx*4, 1.3, P.z + fz*4]; }
     case 1: return [P.x - fx*8, 70, P.z - fz*8, P.x, 0, P.z];
-    case 2: { const hy = {bus:2.4, truck:2.6, fire:2.6, train:2.6, tractor:2.4, moto:1.75}[sp.id] ?? 1.22;
+    case 2: if (P.veh?.cockpit){
+      const e = P.veh.cockpit.eye, c = Math.cos(P.h), s = Math.sin(P.h), ex = P.x + e.x*c + e.z*s, ez = P.z - e.x*s + e.z*c, f2x = Math.sin(P.h), f2z = Math.cos(P.h);
+      return [ex, e.y, ez, ex + f2x*30 + (Math.sin(P.h + P.steer*.6) - f2x)*12, e.y - 1.1, ez + f2z*30 + (Math.cos(P.h + P.steer*.6) - f2z)*12];
+    }
+    { const hy = {bus:2.4, truck:2.6, fire:2.6, train:2.6, tractor:2.4, moto:1.75}[sp.id] ?? 1.22;
       const fwd = {moto:.1, train:-1, tractor:-.6}[sp.id] ?? sp.len*.04;
       return [P.x + fx*fwd, hy, P.z + fz*fwd, P.x + fx*30, hy - 1, P.z + fz*30]; }
     case 3: return [P.x - fx*40 + fz*25, 45, P.z - fz*40 - fx*25, P.x, 0, P.z];
@@ -338,7 +346,15 @@ function updateCamera(dt){
   camera.position.copy(camPos);
   if (shake > 0){ camera.position.x += (Math.random() - .5)*shake*.6; camera.position.y += (Math.random() - .5)*shake*.4; shake = Math.max(0, shake - dt*3); }
   camera.lookAt(camLook);
-  const sp = Math.abs(player.v); camera.fov = 62 + Math.min(14, sp*.25); camera.updateProjectionMatrix();
+  const sp = Math.abs(player.v), inside = state.camMode === 2 && player.veh?.cockpit;
+  camera.fov = (inside ? 72 : 62) + Math.min(inside ? 8 : 14, sp*.25); camera.near = inside ? .04 : .3; camera.updateProjectionMatrix();
+  if (player.veh?.cockpit){
+    const ck = player.veh.cockpit; ck.g.visible = !!inside;
+    for (const m of player.veh.hideInside || []) m.visible = !inside;
+    document.body.classList.toggle('inside', !!inside);
+    if (ck.wheel) ck.wheel.rotation.z = -player.steer*5.5;
+    ck.needle.rotation.z = -(-135 + 270*Math.min(1, Math.abs(player.v)*3.6/ck.maxKmh))*Math.PI/180;
+  }
 }
 
 /* =========================== SON =========================== */
@@ -483,6 +499,8 @@ function updateSky(){
   scene.fog.color.copy(tmpC);
   moon.position.copy(camera.position).addScaledVector(lightDir.clone().set(-sd.x, -sd.y, -sd.z).normalize(), 6000);
   moon.visible = sd.y < .1;
+  sunGlow.position.copy(camera.position).addScaledVector(sd, 6000); sunGlow.visible = sd.y > -.04;
+  sunGlow.material.opacity = clamp((sd.y + .04)/.1, 0, 1)*(.55 + .45*golden); sunGlow.material.color.set('#fff6e0').lerp(new THREE.Color('#ff9a4a'), golden*.7);
   clouds.material.uniforms.uSun.value.set('#ffffff').lerp(new THREE.Color('#ffb27a'), golden*.8);
   if (grade){ grade.uniforms.uWarm.value = golden; }
   if (bloom){ bloom.strength = .18 + .32*state.night; bloom.threshold = 1.0; bloom.radius = .35; }
@@ -517,7 +535,7 @@ mm.addEventListener('click', e => {
 
 /* =========================== BOUCLE =========================== */
 let last = performance.now(), hudT = 0, tileT = 0, smokeT = 0, labelT = 0, waterT = 0, lastPois = [];
-const smokes = [], smokeGeo = new THREE.SphereGeometry(.4, 10, 8);
+const smokes = [], smokeGeo = new THREE.SphereGeometry(.25, 10, 8);
 function loop(now){
   requestAnimationFrame(loop);
   const dt = Math.min(.05, (now - last)/1000); last = now;
@@ -543,12 +561,12 @@ function loop(now){
   sfx.horn(!!keys.KeyH); sfx.engine(player.v, sp.eng, true);
   if (v.smoke && (smokeT -= dt) < 0){
     smokeT = .16 - Math.min(.1, Math.abs(player.v)/100);
-    const p = new THREE.Mesh(smokeGeo, new THREE.MeshStandardMaterial({color:'#efefef', transparent:true, opacity:.7, depthWrite:false, roughness:1}));
+    const p = new THREE.Mesh(smokeGeo, new THREE.MeshStandardMaterial({color:'#efefef', transparent:true, opacity:.45, depthWrite:false, roughness:1}));
     v.smoke.getWorldPosition(p.position); p.position.y += .5; p.userData.life = 2.4; scene.add(p); smokes.push(p);
   }
   for (let k = smokes.length - 1; k >= 0; k--){
-    const p = smokes[k]; p.userData.life -= dt; p.position.y += dt*1.6; p.position.x += dt*.4; p.scale.multiplyScalar(1 + dt*.9);
-    p.material.opacity = Math.max(0, p.userData.life/2.4*.7);
+    const p = smokes[k]; p.userData.life -= dt; p.position.y += dt*1.6; p.position.x += dt*.4; p.scale.multiplyScalar(1 + dt*.45); p.visible = state.camMode !== 2;
+    p.material.opacity = Math.max(0, p.userData.life/2.4*.45);
     if (p.userData.life <= 0){ scene.remove(p); p.material.dispose(); smokes.splice(k, 1); }
   }
   updateNpc(dt); updateWorld(dt); updateLandmarks();
@@ -709,6 +727,7 @@ async function start(){
   }
   $('#overlay').hidden = true;
   state.running = true;
+  state.camMode = player.veh.cockpit && !['train', 'tractor'].includes(selVeh.id) ? 2 : 0; snapCamera();
   toast(`Bienvenue à <b>${selPlace.name}</b> ! ${selVeh.icon} Bonne balade 🚦`, 3500);
   pumpTiles(); loadCityWater();
   clearTimeout(state.helpT); $('#help').style.display = ''; state.helpT = setTimeout(() => $('#help').style.display = 'none', 20000);
