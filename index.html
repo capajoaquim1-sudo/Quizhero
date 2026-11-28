@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Petit Train – Balade en ville</title>
+<link rel="modulepreload" href="./three.module.min.js">
+<style>
+  :root{
+    --bg:#0f1724; --card:#1b2638; --card2:#24324a; --txt:#eef3fb; --mut:#9fb0c8;
+    --acc:#ffb53d; --acc2:#3dd6ff; --ok:#3ddc84; --warn:#ffcc33; --bad:#ff4d4d;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+  button{font:inherit;color:inherit;cursor:pointer}
+
+  /* ---------- MENU ---------- */
+  #menu{position:fixed;inset:0;overflow-y:auto;z-index:20;
+    background:radial-gradient(1200px 600px at 20% -10%,#2b4d7a 0%,transparent 60%),
+               radial-gradient(900px 500px at 110% 10%,#7a3b2b 0%,transparent 55%),var(--bg)}
+  .wrap{max-width:1100px;margin:0 auto;padding:24px 16px 60px}
+  h1{font-size:clamp(28px,6vw,52px);margin:8px 0 2px;letter-spacing:-1px}
+  h1 span{color:var(--acc)}
+  .sub{color:var(--mut);margin:0 0 22px}
+  h2{font-size:18px;margin:26px 0 10px;color:var(--acc2);text-transform:uppercase;letter-spacing:1px}
+  .grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .opt{background:var(--card);border:2px solid transparent;border-radius:14px;padding:12px 10px;text-align:left;
+    transition:transform .1s,border-color .1s,background .1s}
+  .opt:hover{transform:translateY(-2px);background:var(--card2)}
+  .opt.sel{border-color:var(--acc);background:var(--card2)}
+  .opt .big{font-size:28px;line-height:1}
+  .opt .nm{font-weight:700;margin-top:6px}
+  .opt .ds{font-size:12px;color:var(--mut)}
+  .search{display:flex;gap:8px;flex-wrap:wrap}
+  .search input{flex:1;min-width:200px;padding:12px 14px;border-radius:12px;border:2px solid var(--card2);
+    background:var(--card);color:var(--txt);font-size:16px}
+  .search button,.go{padding:12px 18px;border-radius:12px;border:0;background:var(--acc2);color:#04202b;font-weight:800}
+  #results{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+  #results button{background:var(--card);border:2px solid transparent;border-radius:10px;padding:10px;text-align:left}
+  #results button.sel{border-color:var(--acc)}
+  .go{display:block;margin:30px auto 0;font-size:22px;padding:16px 40px;background:var(--acc);color:#2a1600;
+    box-shadow:0 8px 30px #ffb53d55}
+  .note{color:var(--mut);font-size:13px;text-align:center;margin-top:14px}
+
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+  #hud[hidden]{display:none}
+  .panel{background:#0b1220c8;backdrop-filter:blur(6px);border-radius:14px;padding:10px 14px;
+    border:1px solid #ffffff18;box-shadow:0 4px 20px #0006}
+  #clock{position:absolute;left:12px;top:12px}
+  #clock .t{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:1px}
+  #clock .c{font-size:13px;color:var(--mut)}
+  #speedo{position:absolute;left:12px;bottom:12px;min-width:150px}
+  #speedo .v{font-size:44px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
+  #speedo .u{font-size:14px;color:var(--mut)}
+  #speedo .veh{font-size:13px;color:var(--acc);margin-top:4px}
+  #radar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);text-align:center;padding:8px 12px}
+  #radar .lbl{font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
+  #radar.off{opacity:.45}
+  #mapbox{position:absolute;right:12px;top:12px;padding:6px;pointer-events:auto}
+  #minimap{display:block;border-radius:10px;cursor:crosshair}
+  #mapbox .hint{font-size:11px;color:var(--mut);text-align:center;margin-top:4px}
+  #btns{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;pointer-events:auto}
+  #btns button{background:#0b1220d0;border:1px solid #ffffff22;border-radius:12px;padding:8px 12px;font-size:14px;text-align:left}
+  #btns button:hover{background:#1b2638}
+  #toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);max-width:min(560px,70vw);text-align:center;
+    transition:opacity .4s;opacity:0}
+  #loading{position:absolute;left:50%;top:70px;transform:translateX(-50%);font-size:13px;opacity:0;transition:opacity .3s}
+  #help{position:absolute;left:12px;top:100px;font-size:12px;color:var(--mut);line-height:1.6}
+  #help b{color:var(--txt);background:#ffffff18;border-radius:4px;padding:0 5px}
+  #overlay{position:fixed;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;
+    background:#0f1724ee;flex-direction:column;gap:16px;text-align:center;padding:16px}
+  #overlay[hidden]{display:none}
+  .spin{width:54px;height:54px;border-radius:50%;border:6px solid #ffffff22;border-top-color:var(--acc);animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  /* carte + photos */
+  #mapModal{position:fixed;inset:0;z-index:30;background:#000a;display:flex;align-items:center;justify-content:center;padding:12px}
+  #mapModal[hidden]{display:none}
+  .mbox{background:var(--card);border-radius:16px;width:min(900px,100%);height:min(640px,100%);display:flex;flex-direction:column;overflow:hidden}
+  .mhead,.mfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px}
+  .mhead button{background:none;border:0;font-size:22px}
+  #lmap{flex:1;min-height:200px}
+  .go2{padding:12px 18px;border-radius:12px;border:0;background:var(--acc);color:#2a1600;font-weight:800}
+  .go2:disabled{opacity:.4}
+  #mapInfo{font-size:13px;color:var(--mut)}
+  .photo{background:var(--card);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .photo input[type=password]{padding:12px 14px;border-radius:12px;border:2px solid var(--card2);background:var(--bg);color:var(--txt);font-size:15px}
+  .photo .chk{display:flex;gap:10px;align-items:center;font-weight:700}
+  .photo .chk input{width:22px;height:22px}
+  .photo button{align-self:flex-start;background:var(--card2);border:0;border-radius:10px;padding:8px 12px;font-size:13px}
+  .photo details{font-size:14px;color:var(--mut)} .photo summary{cursor:pointer;color:var(--acc2)}
+  #attrib{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:10px;color:#fff;text-shadow:0 0 3px #000;white-space:nowrap;max-width:96vw;overflow:hidden}
+  #attrib a{color:#fff}
+  /* touch */
+  #touch{position:absolute;inset:auto 0 0 0;height:0;pointer-events:none}
+  #touch[hidden]{display:none}
+  .tb{position:fixed;pointer-events:auto;width:72px;height:72px;border-radius:50%;background:#ffffff22;border:2px solid #ffffff55;
+    font-size:28px;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none;touch-action:none}
+  .tb:active,.tb.on{background:#ffffff55}
+  @media (max-width:700px){
+    #clock .t{font-size:22px} #speedo .v{font-size:32px} #help{display:none}
+    #speedo{bottom:100px} #radar{bottom:100px}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<!-- ================= MENU ================= -->
+<div id="menu">
+  <div class="wrap">
+    <h1>🚂 Petit Train <span>– Balade en ville</span></h1>
+    <p class="sub">Conduis dans les <b>vraies rues</b>, entre les <b>vrais bâtiments</b> (écoles, églises, magasins, tours…) des grandes villes du monde, avec des <b>piétons</b>, de la <b>circulation</b>, des feux rouges, des arbres, l’eau des lacs, et le ciel qui suit l’heure réelle. Tu peux même chercher ton adresse pour voir ta maison !</p>
+
+    <h2>1 · Choisis ta ville</h2>
+    <div class="grid" id="cities"></div>
+
+    <h2>…ou apparais où tu veux (ton adresse, un monument…)</h2>
+    <div class="search">
+      <input id="q" placeholder="Ex : Rue de Lausanne 10, Genève  ·  Tour Eiffel  ·  ta rue…" autocomplete="off">
+      <button id="qbtn">🔎 Chercher</button>
+      <button id="mapBtn" style="background:var(--acc)">🗺️ Choisir sur la carte</button>
+    </div>
+    <div id="results"></div>
+
+    <h2>2 · Choisis ton véhicule</h2>
+    <div class="grid" id="vehicles"></div>
+
+    <h2>3 · Qualité graphique</h2>
+    <div class="grid" id="quals"></div>
+
+    <h2>4 · 📸 Vrais bâtiments en photo 3D (comme Google Earth)</h2>
+    <div class="photo">
+      <label class="chk"><input type="checkbox" id="photoOn"> Activer les vraies photos 3D des bâtiments</label>
+      <input id="ionToken" type="password" placeholder="Colle ici ta clé Cesium (Access Token)" autocomplete="off" spellcheck="false">
+      <button id="forgetToken" type="button">Oublier la clé</button>
+      <details><summary>Comment avoir une clé gratuite ? (demande à un adulte)</summary>
+        <ol>
+          <li>Crée un compte gratuit sur <b>ion.cesium.com</b>.</li>
+          <li>Va dans <b>Asset Depot</b>, cherche <b>Google Photorealistic 3D Tiles</b> et clique sur <b>Add to my assets</b>.</li>
+          <li>Va dans <b>Access Tokens</b>, copie le <b>Default Token</b> et colle-le dans la case ci-dessus.</li>
+        </ol>
+        <p>La clé reste seulement dans ce navigateur, sur cet appareil. Ne la donne à personne.</p>
+      </details>
+    </div>
+
+    <button class="go" id="go">C'est parti ! 🚦</button>
+    <p class="note">Il faut internet : les bâtiments et les rues sont téléchargés en direct depuis OpenStreetMap.<br>
+      Clavier : flèches ou ZQSD/WASD · Espace = frein à main · H = klaxon · C = caméra · R = radar · L = phares · N = jour/nuit · T = retour sur la route</p>
+  </div>
+</div>
+
+<!-- ================= HUD ================= -->
+<div id="hud" hidden>
+  <div id="clock" class="panel"><div class="t" id="clk">--:--:--</div><div class="c" id="clkc"></div></div>
+  <div id="help" class="panel">
+    <b>↑↓←→</b> / <b>ZQSD</b> conduire · <b>Espace</b> frein<br>
+    <b>H</b> klaxon/sirène · <b>C</b> caméra · <b>L</b> phares<br>
+    <b>R</b> radar · <b>N</b> jour/nuit · <b>M</b> grande carte<br>
+    <b>T</b> retour sur la route · <b>G</b> qualité · <b>Échap</b> menu<br>
+    <span style="opacity:.7">Clique sur la carte pour t'y téléporter</span>
+  </div>
+  <div id="speedo" class="panel"><div><span class="v" id="spd">0</span> <span class="u">km/h</span></div><div class="veh" id="vehname"></div><div class="u" id="npcInfo" style="font-size:11px;margin-top:2px"></div></div>
+  <div id="radar" class="panel">
+    <svg width="120" height="150" viewBox="0 0 120 150">
+      <g fill="none" stroke-width="6" stroke-linecap="round">
+        <path id="f3" d="M30 26 Q60 6 90 26"/>
+        <path id="f2" d="M36 38 Q60 22 84 38"/>
+        <path id="f1" d="M42 50 Q60 38 78 50"/>
+        <path id="r1" d="M42 100 Q60 112 78 100"/>
+        <path id="r2" d="M36 112 Q60 128 84 112"/>
+        <path id="r3" d="M30 124 Q60 144 90 124"/>
+        <path id="sl" d="M30 62 L30 88"/>
+        <path id="sr" d="M90 62 L90 88"/>
+      </g>
+      <rect x="44" y="56" width="32" height="38" rx="7" fill="#dfe7f3"/>
+      <rect x="48" y="62" width="24" height="9" rx="2" fill="#5a7390"/>
+    </svg>
+    <div class="lbl" id="radlbl">Radar</div>
+  </div>
+  <div id="mapbox" class="panel"><canvas id="minimap" width="200" height="200"></canvas><div class="hint">🖱️ clic = t'y téléporter</div></div>
+  <div id="btns">
+    <button id="bMenu">🏠 Menu</button>
+    <button id="bMap">🗺️ Carte</button>
+    <button id="bCam">🎥 Caméra</button>
+    <button id="bDay">🌗 Heure réelle</button>
+    <button id="bQual">✨ Beau</button>
+    <button id="bSnd">🔊 Son</button>
+  </div>
+  <div id="toast" class="panel"></div>
+  <div id="attrib"></div>
+  <div id="loading" class="panel">⏳ Chargement des vraies maisons…</div>
+  <div id="touch" hidden>
+    <div class="tb" data-k="ArrowLeft"  style="left:14px;bottom:14px">◀</div>
+    <div class="tb" data-k="ArrowRight" style="left:96px;bottom:14px">▶</div>
+    <div class="tb" data-k="ArrowUp"    style="right:96px;bottom:14px;background:#3ddc8455">▲</div>
+    <div class="tb" data-k="ArrowDown"  style="right:14px;bottom:14px;background:#ff4d4d55">▼</div>
+    <div class="tb" data-k="KeyH"       style="right:14px;bottom:96px;width:56px;height:56px;font-size:22px">📯</div>
+  </div>
+</div>
+<div id="mapModal" hidden>
+  <div class="mbox">
+    <div class="mhead"><b>🗺️ Touche l’endroit où tu veux apparaître</b><button id="mapClose">✕</button></div>
+    <div id="lmap"></div>
+    <div class="mfoot"><span id="mapInfo"></span><button id="mapGo" class="go2" disabled>Apparaître ici 🚦</button></div>
+  </div>
+</div>
+<div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div></div>
+
+<script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
