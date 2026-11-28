@@ -318,7 +318,7 @@ function fallbackData(i, j){
   return out;
 }
 
-async function fetchOverpass(q, gen, timeout = 35000){
+async function fetchOverpass(q, gen, timeout = 14000){
   for (let attempt = 0; attempt < MIRRORS.length; attempt++){
     if (gen !== state.gen) return null;
     const url = MIRRORS[(mirrorIdx + attempt) % MIRRORS.length];
@@ -338,10 +338,10 @@ function tileQuery(i, j){
   const x0 = i*T - T/2, z0 = j*T - T/2;
   const [n, w] = toLatLon(x0, z0), [s, e] = toLatLon(x0 + T, z0 + T);
   const b = `(${s.toFixed(6)},${w.toFixed(6)},${n.toFixed(6)},${e.toFixed(6)})`;
-  return `[out:json][timeout:30];(way["building"]${b};relation["building"]${b};way["highway"]${b};` +
+  return `[out:json][timeout:13];(way["building"]${b};relation["building"]${b};way["highway"]${b};` +
     `way["leisure"~"^(park|garden|pitch|playground|schoolyard|stadium)$"]${b};way["landuse"~"^(grass|forest|meadow|recreation_ground|village_green|cemetery)$"]${b};` +
     `way["natural"~"^(water|wood|scrub|tree_row)$"]${b};way["waterway"="riverbank"]${b};way["amenity"~"^(school|kindergarten|university|college|hospital|parking)$"]${b};` +
-    `node["natural"="tree"]${b};node["highway"~"^(crossing|traffic_signals)$"]${b};node["name"]["amenity"]${b};node["name"]["shop"]${b};node["name"]["tourism"]${b};node["railway"="station"]${b};);out geom;`;
+    `node["natural"="tree"]${b};node["highway"~"^(crossing|traffic_signals)$"]${b};node["name"]["amenity"]${b};node["name"]["tourism"]${b};node["railway"="station"]${b};);out geom qt;`;
 }
 
 /* ======================= construction des maillages ======================= */
