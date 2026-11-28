@@ -726,6 +726,14 @@ $('#bSnd').onclick = () => { state.muted = !state.muted; sfx.mute(state.muted); 
 
 renderMenu();
 $('#ionToken').value = savedToken(); $('#photoOn').checked = !!savedToken();
+$('#checkTok').onclick = async () => {
+  const t = $('#ionToken').value.trim(), m = $('#tokMsg');
+  if (!t){ m.style.color = 'var(--bad)'; m.textContent = 'Colle d’abord ta clé dans la case.'; return; }
+  m.style.color = 'var(--mut)'; m.textContent = 'Vérification…';
+  const err = await checkToken(t);
+  if (err){ m.style.color = 'var(--bad)'; m.textContent = '❌ ' + err; }
+  else { saveToken(t); $('#photoOn').checked = true; m.style.color = 'var(--ok)'; m.textContent = '✅ Clé valide ! Les photos 3D sont activées. Appuie sur « C’est parti ! ».'; }
+};
 $('#forgetToken').onclick = () => { saveToken(''); $('#ionToken').value = ''; $('#photoOn').checked = false; };
 camera.position.set(0, 60, 120); camera.lookAt(0, 0, 0);
 applyQuality();

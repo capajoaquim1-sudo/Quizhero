@@ -135,7 +135,7 @@
     <div class="photo">
       <label class="chk"><input type="checkbox" id="photoOn"> Activer les vraies photos 3D des bâtiments</label>
       <input id="ionToken" type="password" placeholder="Colle ici ta clé Cesium (Access Token)" autocomplete="off" spellcheck="false">
-      <button id="forgetToken" type="button">Oublier la clé</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="checkTok" type="button" style="background:var(--ok);color:#03210f;font-weight:800">✅ Valider la clé</button><button id="forgetToken" type="button">Oublier la clé</button></div><div id="tokMsg" style="font-size:14px"></div>
       <details><summary>Comment avoir une clé gratuite ? (demande à un adulte)</summary>
         <ol>
           <li>Crée un compte gratuit sur <b>ion.cesium.com</b>.</li>
