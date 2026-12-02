@@ -76,6 +76,28 @@
   .spin{width:54px;height:54px;border-radius:50%;border:6px solid #ffffff22;border-top-color:var(--acc);animation:sp 1s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
   body.inside #radar{bottom:auto;top:92px;transform:translateX(-50%) scale(.6);transform-origin:top center}
+  #wheelPad{position:fixed;left:10px;bottom:10px;width:170px;height:170px;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+  #wheelSvg{width:100%;height:100%;filter:drop-shadow(0 4px 8px #0008);transition:transform .05s linear}
+  .pedal{position:fixed;bottom:12px;width:78px;height:130px;border-radius:14px;pointer-events:auto;touch-action:none;display:flex;align-items:flex-end;justify-content:center;
+    padding-bottom:10px;font-weight:800;font-size:13px;border:2px solid #ffffff55;user-select:none;-webkit-user-select:none}
+  #pedGas{right:12px;height:150px} #pedBrake{right:100px}
+  .pedal.on{filter:brightness(1.5);transform:scale(.96)}
+  .tbtn{position:fixed;pointer-events:auto;touch-action:none;background:#0b1220cc;border:2px solid #ffffff44;border-radius:12px;padding:8px 12px;font-size:18px;user-select:none;-webkit-user-select:none}
+  #gear{left:190px;bottom:20px} #gear b{opacity:.4} #gear b.on{opacity:1;color:var(--ok)} #gear b#gR.on{color:var(--bad)}
+  #blinkL{right:188px;bottom:110px} #blinkR{right:188px;bottom:60px}
+  .tbtn.on{background:#ffb53d;color:#000}
+  #limit{position:absolute;left:12px;bottom:130px;width:54px;height:54px;border-radius:50%;background:#fff;border:6px solid #d81e1e;color:#111;
+    display:flex;align-items:center;justify-content:center;font-weight:900;font-size:19px;box-shadow:0 2px 8px #0008}
+  #blinkHud{position:absolute;left:50%;top:60px;transform:translateX(-50%);font-size:34px;color:#3ddc84;opacity:0;text-shadow:0 0 12px #3ddc84}
+  #speedo.fast .v{color:var(--bad)}
+  @media (pointer:coarse){
+    #speedo{bottom:190px} #limit{bottom:260px}
+    #radar{bottom:auto;top:44px;transform:translateX(-50%) scale(.5);transform-origin:top center}
+    #btns{right:auto;bottom:auto;left:50%;top:4px;transform:translateX(-50%);flex-direction:row;gap:4px}
+    #btns button{font-size:11px;padding:5px 7px;white-space:nowrap}
+    #toast{top:auto;bottom:200px}
+    #mapbox{transform:scale(.8);transform-origin:top right}
+  }
   /* carte + photos */
   #mapModal{position:fixed;inset:0;z-index:30;background:#000a;display:flex;align-items:center;justify-content:center;padding:12px}
   #mapModal[hidden]{display:none}
@@ -191,15 +213,28 @@
     <button id="bSnd">🔊 Son</button>
   </div>
   <div id="toast" class="panel"></div>
+  <div id="limit" hidden>50</div>
+  <div id="blinkHud"></div>
   <div id="attrib"></div>
   <div id="loading" class="panel">⏳ Chargement des vraies maisons…</div>
   <div id="touch" hidden>
-    <div class="tb" data-k="ArrowLeft"  style="left:14px;bottom:14px">◀</div>
-    <div class="tb" data-k="ArrowRight" style="left:96px;bottom:14px">▶</div>
-    <div class="tb" data-k="ArrowUp"    style="right:96px;bottom:14px;background:#3ddc8455">▲</div>
-    <div class="tb" data-k="ArrowDown"  style="right:14px;bottom:14px;background:#ff4d4d55">▼</div>
-    <div class="tb" data-k="KeyH"       style="right:14px;bottom:96px;width:56px;height:56px;font-size:22px">📯</div>
+    <div id="wheelPad" title="Tourne le volant avec le doigt">
+      <svg viewBox="0 0 200 200" id="wheelSvg">
+        <circle cx="100" cy="100" r="86" fill="none" stroke="#1b1d21" stroke-width="22"/>
+        <circle cx="100" cy="100" r="86" fill="none" stroke="#3a3e45" stroke-width="3"/>
+        <path d="M100 100 L22 112 M100 100 L178 112 M100 100 L100 186" stroke="#26292e" stroke-width="20" stroke-linecap="round"/>
+        <circle cx="100" cy="100" r="26" fill="#2b2e33" stroke="#555" stroke-width="2"/>
+        <rect x="94" y="8" width="12" height="16" rx="3" fill="#ffb53d"/>
+      </svg>
+    </div>
+    <div id="gear" class="tbtn"><b id="gD" class="on">D</b> ⇄ <b id="gR">R</b></div>
+    <div id="pedGas" class="pedal" style="background:#1f8a4ccc">Avancer</div>
+    <div id="pedBrake" class="pedal" style="background:#b8322acc">Frein</div>
+    <div id="blinkL" class="tbtn blink">◀</div>
+    <div id="blinkR" class="tbtn blink">▶</div>
+    <div class="tbtn" data-k="KeyH" style="right:14px;top:auto;bottom:250px">📯</div>
   </div>
+</div>
 </div>
 <div id="mapModal" hidden>
   <div class="mbox">
@@ -211,6 +246,6 @@
 <div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div></div>
 
 <script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
-<script type="module" src="./js/main.js?v=10"></script>
+<script type="module" src="./js/main.js?v=11"></script>
 </body>
 </html>
