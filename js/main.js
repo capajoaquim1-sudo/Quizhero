@@ -174,15 +174,50 @@ addEventListener('keydown', e => {
     case 'KeyM': state.bigMap = !state.bigMap; resizeMap(); break;
     case 'KeyT': backToRoad(); break;
     case 'KeyG': cycleQuality(); break;
+    case 'Comma': setBlink(state.blink === 1 ? 0 : 1); break;
+    case 'Period': setBlink(state.blink === -1 ? 0 : -1); break;
     case 'Escape': openMenu(); break;
   }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
-for (const b of document.querySelectorAll('.tb')){
+for (const b of document.querySelectorAll('.tb, .tbtn[data-k]')){
   const k = b.dataset.k;
   b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = true; b.classList.add('on'); b.setPointerCapture(e.pointerId); });
   for (const ev of ['pointerup','pointercancel','pointerleave']) b.addEventListener(ev, () => { keys[k] = false; b.classList.remove('on'); });
 }
+
+/* ---- commandes tactiles réalistes ---- */
+const TC = {steer:0, active:false, gas:false, brake:false, gear:1};
+(() => {
+  const pad = $('#wheelPad'), svg = $('#wheelSvg'); let id = null, a0 = 0, rot0 = 0, rot = 0;
+  const ang = e => { const r = pad.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height/2), e.clientX - (r.left + r.width/2)); };
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; try { pad.setPointerCapture(id); } catch {} a0 = ang(e); rot0 = rot; TC.active = true; });
+  pad.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    let d = ang(e) - a0; d = Math.atan2(Math.sin(d), Math.cos(d));
+    rot = clamp(rot0 + d*180/Math.PI, -450, 450); a0 = ang(e); rot0 = rot;
+    TC.steer = -rot/450;                     // tourner à gauche = valeur positive
+  });
+  const up = e => { if (e.pointerId === id){ id = null; TC.active = false; } };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+  // le volant revient au centre tout seul quand on le lâche
+  setInterval(() => { if (!TC.active){ rot *= .78; if (Math.abs(rot) < 2) rot = 0; TC.steer = -rot/450; } svg.style.transform = `rotate(${rot}deg)`; }, 30);
+  const hold = (el, k) => {
+    el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch {} TC[k] = true; el.classList.add('on'); });
+    for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, () => { TC[k] = false; el.classList.remove('on'); });
+  };
+  hold($('#pedGas'), 'gas'); hold($('#pedBrake'), 'brake');
+  $('#gear').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (Math.abs(player.v) > 1){ toast('⚠️ Arrête-toi avant de changer de vitesse'); return; }
+    TC.gear = -TC.gear; $('#gD').classList.toggle('on', TC.gear > 0); $('#gR').classList.toggle('on', TC.gear < 0);
+    toast(TC.gear > 0 ? 'D : marche avant' : 'R : marche arrière', 1200);
+  });
+  $('#blinkL').addEventListener('pointerdown', e => { e.preventDefault(); setBlink(state.blink === 1 ? 0 : 1); });
+  $('#blinkR').addEventListener('pointerdown', e => { e.preventDefault(); setBlink(state.blink === -1 ? 0 : -1); });
+})();
+state.blink = 0; let blinkPeak = 0;
+function setBlink(b){ state.blink = b; blinkPeak = 0; $('#blinkL').classList.toggle('on', b === 1); $('#blinkR').classList.toggle('on', b === -1); if (!b) $('#blinkHud').style.opacity = 0; }
 
 function rectSamples(x, z, h, len, wid){
   const pts = [], c = Math.cos(h), s = Math.sin(h);
@@ -245,13 +280,19 @@ function physics(dt){
   const sp = state.vehicle, P = player;
   const up = keys.ArrowUp || keys.KeyW, dn = keys.ArrowDown || keys.KeyS;
   const lf = keys.ArrowLeft || keys.KeyA, rt = keys.ArrowRight || keys.KeyD, hb = keys.Space;
-  if (up) P.v += (P.v < 0 ? sp.brake : sp.accel*(1 - Math.max(0, P.v)/sp.maxV*.7))*dt;
-  else if (dn) P.v -= (P.v > .3 ? sp.brake : sp.accel*.6)*dt;
+  // clavier + pédales tactiles (avec le levier D/R)
+  let thr = up, rev = false, brk = !!hb;
+  if (dn){ if (P.v > .3) brk = true; else rev = true; }
+  if (TC.gas){ if (TC.gear > 0){ if (P.v < -.3) brk = true; else thr = true; } else { if (P.v > .3) brk = true; else rev = true; } }
+  if (TC.brake) brk = true;
+  if (brk) P.v -= Math.sign(P.v)*Math.min(Math.abs(P.v), sp.brake*(hb ? 1.3 : 1)*dt);
+  else if (thr) P.v += (P.v < 0 ? sp.brake : sp.accel*(1 - Math.max(0, P.v)/sp.maxV*.7))*dt;
+  else if (rev) P.v -= sp.accel*.6*dt;
   else P.v -= Math.sign(P.v)*Math.min(Math.abs(P.v), (1.2 + Math.abs(P.v)*.06)*dt);
-  if (hb) P.v -= Math.sign(P.v)*Math.min(Math.abs(P.v), sp.brake*1.3*dt);
   P.v = clamp(P.v, -Math.min(8, sp.maxV*.4), sp.maxV);
-  P.braking = (dn && P.v > .3) || hb;
-  const target = (lf ? 1 : 0) - (rt ? 1 : 0), maxS = sp.steer/(1 + Math.abs(P.v)/22);
+  P.braking = brk && Math.abs(P.v) > .3;
+  const touchSteer = TC.active || Math.abs(TC.steer) > .01;
+  const target = touchSteer ? TC.steer : (lf ? 1 : 0) - (rt ? 1 : 0), maxS = sp.steer/(1 + Math.abs(P.v)/22);
   P.steer += (target*maxS - P.steer)*Math.min(1, dt*(target ? 5 : 8));
   const nh = P.h + P.v/sp.wb*Math.tan(P.steer)*dt;
   const dx = Math.sin(nh)*P.v*dt, dz = Math.cos(nh)*P.v*dt, L = sp.len, W = sp.wid;
@@ -299,6 +340,23 @@ function nearestRoad(x, z, maxD = 400){
     }
   }
   return best;
+}
+// vraie limitation de vitesse de la rue (tag OSM maxspeed), sinon valeur habituelle selon le type de route
+const DEF_LIMIT = {motorway:120, motorway_link:80, trunk:80, trunk_link:60, primary:50, secondary:50, tertiary:50, unclassified:50, residential:30, living_street:20, service:20, road:50, busway:50};
+function parseLimit(v){ if (!v) return 0; const n = parseFloat(v); if (!isFinite(n)) return v === 'walk' ? 10 : 0; return /mph/.test(v) ? Math.round(n*1.609) : n; }
+function speedLimitHere(){
+  let best = null, bd = 1e9;
+  for (const rd of roadNet.roads){
+    if (!rd.drive) continue; const p = rd.pts;
+    for (let i = 0; i + 3 < p.length; i += 2){
+      const ax = p[i], az = p[i+1], ex = p[i+2] - ax, ez = p[i+3] - az, L2 = ex*ex + ez*ez; if (L2 < .5) continue;
+      if (Math.max(Math.abs(ax - player.x), Math.abs(az - player.z)) > 400) continue;
+      const u = clamp(((player.x - ax)*ex + (player.z - az)*ez)/L2, 0, 1), d = Math.hypot(ax + ex*u - player.x, az + ez*u - player.z);
+      if (d < bd){ bd = d; best = rd; }
+    }
+  }
+  if (!best || bd > best.w/2 + 3) return 0;
+  return best.maxspeed || DEF_LIMIT[best.kind] || 50;
 }
 function freeSpot(x, z, h){
   const sp = state.vehicle;
@@ -566,6 +624,12 @@ function loop(now){
   const flashing = sp.horn === 'siren' && keys.KeyH;
   v.flash.forEach((m, k) => m.emissiveIntensity = flashing ? ((Math.floor(now/170) + k) % 2 ? 8 : .1) : .2);
   sfx.horn(!!keys.KeyH); sfx.engine(player.v, sp.eng, true);
+  if (state.blink){
+    const on = Math.floor(now/400) % 2 === 0;
+    if (on !== state.blinkOn){ state.blinkOn = on; sfx.tone(on ? 1900 : 1500, .015, .08, 'square'); $('#blinkHud').textContent = state.blink > 0 ? '⬅' : '➡'; $('#blinkHud').style.opacity = on ? 1 : .15; }
+    // le clignotant s'arrête tout seul après le virage, comme dans une vraie voiture
+    const s2 = player.steer*state.blink; blinkPeak = Math.max(blinkPeak, s2); if (blinkPeak > .25 && s2 < .05) setBlink(0);
+  }
   if (v.smoke && (smokeT -= dt) < 0){
     smokeT = .16 - Math.min(.1, Math.abs(player.v)/100);
     const p = new THREE.Mesh(smokeGeo, new THREE.MeshStandardMaterial({color:'#efefef', transparent:true, opacity:.45, depthWrite:false, roughness:1}));
@@ -600,6 +664,7 @@ function loop(now){
     const myTz = Intl.DateTimeFormat().resolvedOptions().timeZone, mine = new Date().toLocaleTimeString('fr-CH', {hour:'2-digit', minute:'2-digit'});
     $('#clkc').textContent = `Heure réelle à ${state.place.name.split(' – ')[0]} · ${t.date}` + (myTz !== state.place.tz ? ` · chez toi ${mine}` : '');
     $('#spd').textContent = Math.round(Math.abs(player.v)*3.6);
+    const lim = speedLimitHere(); $('#limit').hidden = !lim; if (lim){ $('#limit').textContent = lim; $('#speedo').classList.toggle('fast', Math.abs(player.v)*3.6 > lim + 3); }
     $('#attrib').innerHTML = photo.ready ? attributions() : '';
     $('#npcInfo').textContent = `🚗 ${carObstacles().length} voitures · 🚶 ${pedList().length} piétons`;
   }

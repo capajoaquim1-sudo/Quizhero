@@ -312,7 +312,7 @@ function parseOSM(json, ti = 0, tj = 0){
         const lanes = parseFloat(tags.lanes);
         const drive = DRIVABLE.has(tags.highway);
         const width = isFinite(lanes) && lanes > 0 && drive && tags.highway !== 'service' ? Math.max(w*.7, Math.min(lanes, 6)*3.2) : w;
-        out.roads.push({pts, w:width, kind:tags.highway, drive, foot:FOOT.has(tags.highway), oneway: tags.oneway === 'yes' || tags.junction === 'roundabout',
+        out.roads.push({pts, w:width, kind:tags.highway, drive, maxspeed: parseFloat(String(tags.maxspeed || '').replace(/[^0-9.]/g, '')) * (/mph/.test(tags.maxspeed || '') ? 1.609 : 1) | 0 || 0, foot:FOOT.has(tags.highway), oneway: tags.oneway === 'yes' || tags.junction === 'roundabout',
           sidewalk: drive && !['motorway','motorway_link','trunk','service','track'].includes(tags.highway) && tags.sidewalk !== 'no', name:tags.name});
       } else if (tags.natural === 'tree_row'){
         if (!take(uid)) continue;
