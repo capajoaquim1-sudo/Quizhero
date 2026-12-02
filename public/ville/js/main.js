@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js';
 import { tiles, T, MS, pumpTiles, loadTile, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
@@ -116,7 +117,7 @@ function updateEnv(sd){
 }
 
 // post-traitement
-let composer = null, bloom = null;
+let composer = null, bloom = null, aoPass = null;
 const GradeShader = {
   uniforms:{tDiffuse:{value:null}, uVig:{value:.32}, uSat:{value:1.08}, uWarm:{value:0}},
   vertexShader:`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -141,6 +142,11 @@ function applyQuality(){
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(Math.min(devicePixelRatio, q.pr)); composer.setSize(innerWidth, innerHeight);
     composer.addPass(new RenderPass(scene, camera));
+    // occlusion ambiante : ombres de contact dans les coins, au pied des murs, sous les voitures
+    const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+    ao.updateGtaoMaterial({radius:2.2, distanceExponent:1.6, thickness:2.5, scale:1.15, samples: state.quality === 'ultra' ? 16 : 10});
+    ao.updatePdMaterial({lumaPhi:10, depthPhi:2, normalPhi:3, radius:5, rings:2, samples: state.quality === 'ultra' ? 16 : 8});
+    ao.blendIntensity = .95; composer.addPass(ao); aoPass = ao;
     bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .35, .55, .9); composer.addPass(bloom);
     composer.addPass(new OutputPass());
     grade = new ShaderPass(GradeShader); composer.addPass(grade);
