@@ -127,6 +127,29 @@ function facade(style){
         }
       }
       grain(g, S, S, 20, rnd); break; }
+    case 'chalet': { // chalet : rez en crépi blanc, étage en planches de bois, balcon
+      g.fillStyle = '#f2eee6'; g.fillRect(0, 0, S, S);
+      for (let y = 0; y < 384; y += 9){ const k = rnd()*18; g.fillStyle = `rgb(${120 + k|0},${78 + k*.6|0},${46 + k*.4|0})`; g.fillRect(0, y, S, 8); }
+      gr.fillStyle = '#c8c8c8'; for (let y = 0; y < 384; y += 9) gr.fillRect(0, y + 8, S, 1);
+      for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++){
+        const x = fx*C + 40, y = fy*C + 24;
+        if (fx === 1 && fy === 3){ g.fillStyle = '#6a4428'; g.fillRect(x, y + 4, 48, 100); g.fillStyle = '#c9a646'; g.fillRect(x + 38, y + 56, 5, 5); gr.fillStyle = '#9a9a9a'; gr.fillRect(x, y + 4, 48, 100); continue; }
+        win(x, y, 48, 62, {frameCol:'#f6f1e6', sill:'#8a5a34', frame:4});
+        const sh = fx % 2 ? '#8b2b24' : '#2f5a3a';
+        for (const sx of [x - 24, x + 52]){ g.fillStyle = sh; g.fillRect(sx, y - 2, 20, 66); g.fillStyle = '#fff4'; g.fillRect(sx + 4, y + 20, 12, 3); }
+        if (fy === 2){ g.fillStyle = '#5a3a22'; g.fillRect(0, y + 74, S, 6); for (let k = 0; k < S; k += 10) g.fillRect(k, y + 80, 4, 24); g.fillRect(0, y + 102, S, 5); }
+      }
+      grain(g, S, S, 16, rnd); break; }
+    case 'villa': { // maison moderne : crépi lisse, grandes baies, porte vitrée
+      g.fillStyle = '#ece8e1'; g.fillRect(0, 0, S, S);
+      for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++){
+        const x = fx*C + 14, y = fy*C + 22;
+        if ((fx + fy) % 3 === 2) continue;
+        if (fx === 1 && fy === 3){ win(x + 20, y - 4, 60, 106, {frameCol:'#2b2d30', frame:4, cross:false}); continue; }
+        win(x, y, 100, 70, {frameCol:'#2b2d30', frame:4, cross:false});
+        g.fillStyle = '#2b2d30'; g.fillRect(x + 48, y, 4, 70);
+      }
+      grain(g, S, S, 8, rnd); break; }
     case 'school': { // école : grandes baies + bandeau coloré
       g.fillStyle = '#f4ead3'; g.fillRect(0, 0, S, S);
       for (let fy = 0; fy < 4; fy++){
@@ -259,7 +282,7 @@ function blobTex(){
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
 }
 
-export const FACADE_STYLES = ['stone', 'brick', 'plaster', 'modern', 'glass', 'house', 'school', 'industrial', 'shop'];
+export const FACADE_STYLES = ['stone', 'brick', 'plaster', 'modern', 'glass', 'house', 'chalet', 'villa', 'school', 'industrial', 'shop'];
 let cache = null;
 export function getTextures(){
   if (cache) return cache;
