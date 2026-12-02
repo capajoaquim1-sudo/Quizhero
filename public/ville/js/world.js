@@ -55,7 +55,7 @@ const TINTS = {
   white:['#ffffff','#f6f6f6','#eeeeee','#f3f1ec'],
 };
 const cityTints = id => ({lisbonne:'pastel', porto:'pastel', rome:'warm', madrid:'warm', barcelone:'warm', monaco:'pastel', rio:'pastel', istanbul:'warm'}[id] || 'default');
-const STYLE_META = { stone:[4,3], brick:[4,3], plaster:[4,3], modern:[4,3], house:[4,3], glass:[8,1.6], school:[8,1.6], industrial:[4,4], shop:[4,4] };
+const STYLE_META = { stone:[4,3], brick:[4,3], plaster:[4,3], modern:[4,3], house:[4,3], chalet:[4,3], villa:[4,3], glass:[8,1.6], school:[8,1.6], industrial:[4,4], shop:[4,4] };
 
 const POI_ICONS = {
   school:['🏫','École',3], kindergarten:['🧸','École enfantine',3], university:['🎓','Université',3], college:['🎓','Collège',3],
@@ -188,7 +188,12 @@ function chooseStyle(tags, h, area, hs, isHouse){
   if (/industrial|warehouse|factory|hangar|garage|garages|shed|carport|service|storage_tank/.test(b)) return 'industrial';
   if (mat === 'glass') return 'glass'; if (mat === 'brick') return 'brick'; if (mat === 'stone' || mat === 'sandstone') return 'stone';
   if (mat === 'concrete') return 'modern'; if (mat === 'plaster') return isHouse ? 'house' : 'plaster';
-  if (isHouse) return ['londres', 'amsterdam', 'montreal', 'newyork'].includes(state.place?.id) && hs % 3 ? 'brick' : 'house';
+  if (isHouse){
+    const id = state.place?.id, k = hash32(hs ^ 0x9e3779b9) % 10;
+    if (['londres', 'amsterdam', 'montreal', 'newyork'].includes(id) && k < 7) return 'brick';
+    if (['geneve', 'zurich', 'lausanne', 'berne'].includes(id)) return k < 3 ? 'chalet' : k < 6 ? 'villa' : 'house';
+    return k < 2 ? 'chalet' : k < 5 ? 'villa' : 'house';
+  }
   if (h > 60 || (h > 35 && (b === 'office' || b === 'commercial'))) return hs % 4 ? 'glass' : 'modern';
   const mix = CITY_MIX[state.place?.id] || ['plaster', 'modern', 'stone', 'brick'];
   return mix[hs % mix.length];
@@ -268,7 +273,7 @@ function parseOSM(json, ti = 0, tj = 0){
       const church = style === 'church'; if (church) style = 'stone';
       let roof = ROOF_ALIAS[tags['roof:shape']];
       if (!roof){
-        if (isHouse) roof = hs % 100 < 55 ? 'gabled' : 'hipped';
+        if (isHouse) roof = style === 'villa' && (hs >> 9) % 2 ? 'flat' : style === 'chalet' ? 'gabled' : hs % 100 < 55 ? 'gabled' : 'hipped';
         else if (euro && h <= 24 && area < 1200 && !['glass', 'industrial', 'modern', 'school'].includes(style) && (hs >> 4) % 100 < 50) roof = hs % 2 ? 'hipped' : 'gabled';
         else roof = 'flat';
       }
@@ -445,6 +450,18 @@ function triangulate(ring, holes = []){
   const hs = holes.map(h => { const a = []; for (let i = 0; i < h.length; i += 2) a.push(new THREE.Vector2(h[i], h[i+1])); return a; });
   try { const f = THREE.ShapeUtils.triangulateShape(v, hs); const all = v.concat(...hs); return {f, all}; } catch { return {f:[], all:v}; }
 }
+// vérifie qu'un lac est correct : la surface des triangles doit égaler celle du contour (moins les îles),
+// et il ne doit pas recouvrir des bâtiments déjà chargés
+function waterOk(f, all, flat, holes){
+  if (!f.length) return false;
+  let tri = 0;
+  for (const [a, b, c] of f) tri += Math.abs((all[b].x - all[a].x)*(all[c].y - all[a].y) - (all[c].x - all[a].x)*(all[b].y - all[a].y))/2;
+  let want = Math.abs(ringArea(flat)); for (const h of holes) want -= Math.abs(ringArea(h));
+  if (want <= 0 || Math.abs(tri - want)/want > .03) return false;
+  let inside = 0;
+  for (const t of tiles.values()) for (const b of t.data?.buildings || []) if (pointInPoly(b.cx, b.cz, flat) && !holes.some(h => pointInPoly(b.cx, b.cz, h)) && ++inside > 3) return false;
+  return true;
+}
 function obb(r){
   let best = null; const n = r.length/2;
   for (let i = 0; i < n; i++){
@@ -479,7 +496,7 @@ function buildBuilding(b, B, rnd){
     const nn = [sgn*dz/L, 0, -sgn*dx/L];
     // sens de lecture de la texture : de gauche à droite vu depuis la rue
     const flip = sgn > 0, bays = Math.max(1, Math.round(L/bayW));
-    let u0 = i*4 + (style === 'house' && i !== longest ? .5 : 0), u1 = u0 + bays/cellsX; if (flip) [u0, u1] = [u1, u0];
+    let u0 = i*4 + (['house', 'chalet', 'villa'].includes(style) && i !== longest ? .5 : 0), u1 = u0 + bays/cellsX; if (flip) [u0, u1] = [u1, u0];
     if (shopH){
       const sb = Math.max(1, Math.round(L/4)); let s0 = i*4, s1 = s0 + sb/4; if (flip) [s0, s1] = [s1, s0];
       B.shop.quad([ax,0,az], [bx,0,bz], [bx,shopH,bz], [ax,shopH,az], nn, wc, [s0,0], [s1,0], [s1,1], [s0,1], seed);
@@ -666,6 +683,7 @@ function buildTile(d, i, j){
   for (const a of d.areas){
     const {f, all} = triangulate(a.ring);
     if (a.kind === 'water'){
+      if (!waterOk(f, all, a.ring, []) || d.buildings.filter(b => pointInPoly(b.cx, b.cz, a.ring)).length > 3) continue;
       for (const [x, y, z] of f) water.flat([all[x].x, .025, all[x].y], [all[y].x, .025, all[y].y], [all[z].x, .025, all[z].y], white);
       waterPolys.push({outer:a.ring, holes:[], minx:a.minx, minz:a.minz, maxx:a.maxx, maxz:a.maxz, tile:tk(i, j)});
       continue;
@@ -993,6 +1011,7 @@ export async function loadCityWater(){
     const flat = outer.flat(), hs = holes.map(h => h.flat());
     if (flat.length < 6) return;
     const {f, all} = triangulate(flat, hs);
+    if (!waterOk(f, all, flat, hs)) return;      // contour mal assemblé : on ne dessine pas de faux lac
     for (const [a, c, d] of f) G.flat([all[a].x, .026, all[a].y], [all[c].x, .026, all[c].y], [all[d].x, .026, all[d].y], white);
     const bb = bboxOf(flat); waterPolys.push({outer:flat, holes:hs, ...bb, tile:'city'});
   };
