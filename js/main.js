@@ -820,7 +820,7 @@ async function start(){
   const slow = await Promise.race([first.then(() => false), new Promise(r => setTimeout(() => r(true), 20000))]);
   if (state.gen !== myGen) return;
   updateSky();
-  if (slow){ state.waitSpawn = true; spawnAt(0, 0, false); setTimeout(() => toast('⏳ Le serveur de cartes est lent : les rues arrivent, tu peux déjà rouler.', 5000), 3700); }
+  if (slow || tiles.get(tileKey(0, 0))?.status !== 'ready'){ state.waitSpawn = true; spawnAt(0, 0, false); setTimeout(() => toast('⏳ Le serveur de cartes est lent : les rues arrivent, tu peux déjà rouler.', 5000), 3700); }
   else spawnAt(0, 0, true);
   if (photoErr) setTimeout(() => toast('📸 ' + photoErr + ' Je continue sans les photos.', 9000), 3700);
   else if (photoOK) setTimeout(() => toast('📸 Les vrais bâtiments en photo 3D arrivent…', 4000), 3700);
