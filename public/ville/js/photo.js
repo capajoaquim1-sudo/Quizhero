@@ -4,7 +4,7 @@ import { TilesRenderer, CesiumIonAuthPlugin } from '../lib/tiles/index.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from '../lib/bvh/index.module.js';
-import { scene, state, player, toast } from './core.js';
+import { scene, state, player, toast, isTouch as isTouchDev } from './core.js';
 
 const GOOGLE_ASSET = 2275207;           // « Google Photorealistic 3D Tiles » dans Cesium ion
 const DEG = Math.PI/180;
@@ -43,7 +43,7 @@ export function startPhoto(token, lat, lon, camera, renderer){
   const draco = new DRACOLoader(); draco.setDecoderPath(new URL('../addons/libs/draco/gltf/', import.meta.url).href);
   const loader = new GLTFLoader(tiles.manager); loader.setDRACOLoader(draco);
   tiles.manager.addHandler(/\.(gltf|glb)$/, loader);
-  tiles.errorTarget = {low:20, med:12, ultra:6}[state.quality] ?? 12;
+  tiles.errorTarget = Math.max({low:20, med:12, ultra:6}[state.quality] ?? 12, isTouchDev ? 14 : 0);   // téléphone : moins lourd
   tiles.setLatLonToYUp(lat*DEG, lon*DEG);
   // la librairie donne X = nord, Z = est ; le jeu utilise X = est, Z = sud (vérifié avec une fausse ville de test)
   const wrap = new THREE.Group(); wrap.rotation.y = Math.PI/2; wrap.add(tiles.group); scene.add(wrap);

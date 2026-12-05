@@ -143,10 +143,12 @@ function applyQuality(){
     composer.setPixelRatio(Math.min(devicePixelRatio, q.pr)); composer.setSize(innerWidth, innerHeight);
     composer.addPass(new RenderPass(scene, camera));
     // occlusion ambiante : ombres de contact dans les coins, au pied des murs, sous les voitures
+    if (!isTouch){
     const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
     ao.updateGtaoMaterial({radius:2.2, distanceExponent:1.6, thickness:2.5, scale:1.15, samples: state.quality === 'ultra' ? 16 : 10});
     ao.updatePdMaterial({lumaPhi:10, depthPhi:2, normalPhi:3, radius:5, rings:2, samples: state.quality === 'ultra' ? 16 : 8});
     ao.blendIntensity = .95; composer.addPass(ao); aoPass = ao;
+    }
     bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .35, .55, .9); composer.addPass(bloom);
     composer.addPass(new OutputPass());
     grade = new ShaderPass(GradeShader); composer.addPass(grade);
@@ -608,10 +610,17 @@ function loop(now){
   if (!state.running){ render(); return; }
   physics(dt);
   updatePhoto();
-  if (photo.ready && !state.photoReady){ const h = lowestAround(player.x, player.z); if (typeof h === 'number') player.y = h; snapCamera(); toast('📸 Vrais bâtiments en 3D chargés !', 3000); }
-  state.photoReady = photo.ready; setOsmVisible(!photo.ready);
-  if (photo.ready){ const h = groundAt(player.x, player.z, player.y, true); if (typeof h === 'number') player.y += (h - player.y)*Math.min(1, dt*10); }
-  else player.y = 0;
+  if (photo.ready && !state.photoReady){ photo.readyAt = now; state.photoLostWarned = false; const h = lowestAround(player.x, player.z); if (typeof h === 'number') player.y = h; snapCamera(); toast('📸 Vrais bâtiments en 3D chargés !', 3000); }
+  state.photoReady = photo.ready;
+  if (photo.ready){
+    const h = groundAt(player.x, player.z, player.y, true);
+    if (typeof h === 'number'){ player.y += (h - player.y)*Math.min(1, dt*10); state.photoHit = now; }
+  } else player.y = 0;
+  // la ville dessinée n'est cachée que si le sol en photo est vraiment là sous la voiture
+  const photoShown = photo.ready && now - (state.photoHit || 0) < 2500 && photo.tiles && photo.tiles.visibleTiles.size >= 1;
+  setOsmVisible(!photoShown);
+  if (!photoShown) player.y = 0;
+  if (photo.ready && !photoShown && !state.photoLostWarned && now - photo.readyAt > 6000){ state.photoLostWarned = true; toast('📸 Les photos 3D ne s’affichent pas ici : je remets la ville dessinée.', 5000); }
   const v = player.veh, sp = state.vehicle;
   v.root.position.set(player.x, player.y, player.z); v.root.rotation.y = player.h;
   if (v.lean) v.root.rotation.z = -player.steer*Math.min(1, Math.abs(player.v)/15)*.6;
@@ -665,7 +674,7 @@ function loop(now){
     $('#clkc').textContent = `Heure réelle à ${state.place.name.split(' – ')[0]} · ${t.date}` + (myTz !== state.place.tz ? ` · chez toi ${mine}` : '');
     $('#spd').textContent = Math.round(Math.abs(player.v)*3.6);
     const lim = speedLimitHere(); $('#limit').hidden = !lim; if (lim){ $('#limit').textContent = lim; $('#speedo').classList.toggle('fast', Math.abs(player.v)*3.6 > lim + 3); }
-    $('#attrib').innerHTML = photo.ready ? attributions() : '';
+    $('#attrib').innerHTML = photo.active ? `📸 ${photo.tiles?.visibleTiles.size || 0} · ${photo.models} · ` + (photo.ready ? attributions() : 'chargement…') : '';
     $('#npcInfo').textContent = `🚗 ${carObstacles().length} voitures · 🚶 ${pedList().length} piétons`;
   }
   drawMap(lastPois);
