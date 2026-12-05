@@ -684,10 +684,21 @@ function render(){ if (composer) composer.render(); else renderer.render(scene, 
 
 /* =========================== MENU =========================== */
 let selPlace = CITIES[0], selVeh = VEHICLES[0];
+const CITY_CC = {geneve:'CH', zurich:'CH', lausanne:'CH', berne:'CH', lisbonne:'PT', porto:'PT', newyork:'US', losangeles:'US', sanfran:'US',
+  montreal:'CA', paris:'FR', monaco:'MC', londres:'GB', rome:'IT', madrid:'ES', barcelone:'ES', berlin:'DE', amsterdam:'NL', istanbul:'TR',
+  dubai:'AE', tokyo:'JP', sydney:'AU', rio:'BR'};
+const QUAL_TXT = {low:'Pour téléphone ou ancien ordinateur', med:'Ombres, reflets et halos', ultra:'Tout au maximum, plus de passants'};
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
 function renderMenu(){
-  $('#cities').innerHTML = CITIES.map((c, k) => `<button class="opt ${selPlace === c ? 'sel' : ''}" data-c="${k}"><div class="big">${c.flag}</div><div class="nm">${c.name}</div><div class="ds">${c.ds}</div></button>`).join('');
-  $('#vehicles').innerHTML = VEHICLES.map(v => `<button class="opt ${selVeh.id === v.id ? 'sel' : ''}" data-v="${v.id}"><div class="big">${v.icon}</div><div class="nm">${v.name}</div><div class="ds">${v.ds}</div></button>`).join('');
-  $('#quals').innerHTML = Object.entries(QUALITY).map(([k, q]) => `<button class="opt ${state.quality === k ? 'sel' : ''}" data-q="${k}"><div class="big">${{low:'⚡', med:'✨', ultra:'💎'}[k]}</div><div class="nm">${q.name}</div><div class="ds">${{low:'Pour téléphone / vieux PC', med:'Ombres + halos lumineux', ultra:'Tout à fond, plus de PNJ'}[k]}</div></button>`).join('');
+  $('#cities').innerHTML = CITIES.map((c, k) => `<button class="opt ${selPlace === c ? 'sel' : ''}" data-c="${k}"><span class="row"><span class="nm">${c.name}</span><span class="cc">${CITY_CC[c.id] || ''}</span></span><span class="ds">${c.ds}</span></button>`).join('');
+  $('#vehicles').innerHTML = VEHICLES.map(v => `<button class="opt ${selVeh.id === v.id ? 'sel' : ''}" data-v="${v.id}"><span class="nm">${v.name}</span><span class="spec">${Math.round(v.maxV*3.6)} km/h · ${String(v.len).replace('.', ',')} m</span></button>`).join('');
+  $('#quals').innerHTML = Object.entries(QUALITY).map(([k, q]) => `<button class="opt ${state.quality === k ? 'sel' : ''}" data-q="${k}"><span class="nm">${q.name}</span><span class="ds">${QUAL_TXT[k]}</span></button>`).join('');
+  // plaque de rue et barre de départ
+  const known = CITIES.includes(selPlace), city = selPlace.name.split(' – ')[0];
+  $('#plateCity').textContent = known ? city : selPlace.name;
+  $('#plateStreet').textContent = known ? selPlace.ds : 'Point choisi';
+  $('#plateCc').textContent = CITY_CC[selPlace.id] || '';
+  $('#startSum').innerHTML = `Départ <b>${esc(known ? city + ', ' + selPlace.ds : selPlace.name)}</b> · ${esc(selVeh.name)}`;
 }
 $('#cities').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; selPlace = CITIES[+b.dataset.c]; document.querySelectorAll('#results button').forEach(x => x.classList.remove('sel')); renderMenu(); });
 $('#vehicles').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; selVeh = VEHICLES.find(v => v.id === b.dataset.v); renderMenu(); });
@@ -725,17 +736,17 @@ async function geocode(q){
 function choosePoint(lat, lon, name){
   const near = guessTz(lat, lon);
   selPlace = {id: near.id || 'custom', key:'custom' + lat + lon, name, flag:'📍', lat, lon, tz: near.tz, left: near.left};
-  document.querySelectorAll('#cities .opt').forEach(x => x.classList.remove('sel'));
+  document.querySelectorAll('#cities .opt').forEach(x => x.classList.remove('sel')); renderMenu();
 }
 async function search(){
   const q = $('#q').value.trim(); if (!q) return;
-  const R = $('#results'); R.innerHTML = '<div style="color:var(--mut)">Recherche…</div>';
+  const R = $('#results'); R.innerHTML = '<div class="msg">Recherche…</div>';
   const res = await geocode(q);
-  if (res === null){ R.innerHTML = '<div style="color:var(--bad)">La recherche ne marche pas (internet ?). Utilise plutôt la carte 🗺️.</div>'; return; }
-  if (!res.length){ R.innerHTML = `<div style="color:var(--mut)">Rien trouvé 😕 Vérifie l'orthographe, ou touche l'endroit sur la carte 🗺️.</div>`; return; }
+  if (res === null){ R.innerHTML = '<div class="msg">La recherche ne répond pas. Vérifie internet, ou choisis l’endroit sur la carte</div>'; return; }
+  if (!res.length){ R.innerHTML = '<div class="msg">Aucun résultat. Vérifie l’orthographe, ou choisis l’endroit sur la carte</div>'; return; }
   R.innerHTML = '';
   for (const it of res){
-    const b = document.createElement('button'); b.textContent = '📍 ' + it.label;
+    const b = document.createElement('button'); b.textContent = it.label;
     b.onclick = () => { R.querySelectorAll('button').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); choosePoint(it.lat, it.lon, it.name); };
     R.appendChild(b);
   }
@@ -751,7 +762,7 @@ function loadLeaflet(){
 }
 async function openMap(fromGame){
   mapFromGame = fromGame;
-  $('#mapModal').hidden = false; $('#mapGo').disabled = true; $('#mapInfo').textContent = 'Touche la carte à l’endroit où tu veux apparaître.';
+  $('#mapModal').hidden = false; $('#mapGo').disabled = true; $('#mapInfo').textContent = 'Touche la carte à l’endroit voulu';
   try { await loadLeaflet(); } catch { $('#mapInfo').textContent = 'La carte ne se charge pas (internet ?).'; return; }
   let c = cityOf(selPlace), center = [c.lat, c.lon], zoom = 15;
   if (fromGame && state.place){ const [la, lo] = toLatLonPlayer(); center = [la, lo]; zoom = 16; }
@@ -763,7 +774,7 @@ async function openMap(fromGame){
     lmap.on('click', e => {
       mapPick = e.latlng;
       if (lmarker) lmarker.setLatLng(e.latlng); else lmarker = L.marker(e.latlng).addTo(lmap);
-      $('#mapGo').disabled = false; $('#mapInfo').textContent = `📍 ${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+      $('#mapGo').disabled = false; $('#mapInfo').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
     });
   } else { lmap.setView(center, zoom); }
   setTimeout(() => lmap.invalidateSize(), 50);
@@ -777,7 +788,7 @@ $('#mapGo').onclick = () => {
   $('#mapModal').hidden = true;
   choosePoint(mapPick.lat, mapPick.lng, 'Point choisi');
   if (mapFromGame){ start(); }
-  else { $('#results').innerHTML = `<div style="color:var(--ok)">✅ Point choisi sur la carte. Appuie sur « C'est parti ! »</div>`; }
+  else { $('#results').innerHTML = '<div class="msg">Point choisi sur la carte</div>'; }
 };
 $('#qbtn').onclick = search;
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
@@ -846,11 +857,11 @@ renderMenu();
 $('#ionToken').value = savedToken(); $('#photoOn').checked = !!savedToken();
 $('#checkTok').onclick = async () => {
   const t = $('#ionToken').value.trim(), m = $('#tokMsg');
-  if (!t){ m.style.color = 'var(--bad)'; m.textContent = 'Colle d’abord ta clé dans la case.'; return; }
-  m.style.color = 'var(--mut)'; m.textContent = 'Vérification…';
+  if (!t){ m.style.color = '#e5807a'; m.textContent = 'Colle d’abord ta clé dans la case'; return; }
+  m.style.color = '#a3a4ab'; m.textContent = 'Vérification…';
   const err = await checkToken(t);
-  if (err){ m.style.color = 'var(--bad)'; m.textContent = '❌ ' + err; }
-  else { saveToken(t); $('#photoOn').checked = true; m.style.color = 'var(--ok)'; m.textContent = '✅ Clé valide ! Les photos 3D sont activées. Appuie sur « C’est parti ! ».'; }
+  if (err){ m.style.color = '#e5807a'; m.textContent = err; }
+  else { saveToken(t); $('#photoOn').checked = true; m.style.color = '#7fc99a'; m.textContent = 'Clé valide, photos 3D activées'; }
 };
 $('#forgetToken').onclick = () => { saveToken(''); $('#ionToken').value = ''; $('#photoOn').checked = false; };
 camera.position.set(0, 60, 120); camera.lookAt(0, 0, 0);
