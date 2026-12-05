@@ -1127,7 +1127,7 @@ export function startWorld(){ buildLandmarks(); }
 export function setOsmVisible(v){
   if (v === osmVisible) return; osmVisible = v;
   for (const t of tiles.values()) if (t.group) t.group.visible = v;
-  if (groundMesh) groundMesh.visible = v;
+  if (groundMesh) groundMesh.position.y = v ? 0 : -1.5;   // le sol reste en secours sous les photos (jamais de vide blanc)
   if (cityWaterGroup) cityWaterGroup.visible = v;
   setLandmarksVisible(v);
 }
