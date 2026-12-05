@@ -153,7 +153,7 @@ function applyQuality(){
     composer.addPass(new OutputPass());
     grade = new ShaderPass(GradeShader); composer.addPass(grade);
   }
-  scene.fog.density = q.bloom ? .0011 : .0015;
+  scene.fog.density = isTouch ? .0012 : .0007;   // le brouillard cache le bord de la zone chargée
   $('#bQual').textContent = '✨ ' + q.name;
 }
 addEventListener('resize', () => {

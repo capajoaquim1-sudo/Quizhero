@@ -1,6 +1,6 @@
 // Monde : téléchargement OpenStreetMap, bâtiments, routes, nature, eau, mobilier urbain, étiquettes
 import * as THREE from 'three';
-import { state, scene, player, U, hash32, mulberry, pointInPoly, ringArea, toLocal, toLatLon, toast, clamp, QUALITY } from './core.js';
+import { isTouch, state, scene, player, U, hash32, mulberry, pointInPoly, ringArea, toLocal, toLatLon, toast, clamp, QUALITY } from './core.js';
 import { getTextures, FACADE_STYLES } from './textures.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { landmarkExcludes, buildLandmarks, clearLandmarks, setLandmarksVisible } from './landmarks.js';
@@ -934,18 +934,19 @@ export async function pumpTiles(){
   const [ci, cj] = tileOf(player.x, player.z), now = performance.now();
   const want = [];
   // charge la zone autour du joueur (et un peu plus loin devant quand il roule vite)
-  const R = Math.abs(player.v) > 12 ? 2 : 1;
+  // zone chargée : 2 km autour de toi sur ordinateur (1,2 km sur téléphone), et plus loin devant quand tu roules vite
+  const fast = Math.abs(player.v) > 12, base = isTouch ? 1 : 2, R = base + (fast ? 1 : 0);
   for (let di = -R; di <= R; di++) for (let dj = -R; dj <= R; dj++){
     const i = ci + di, j = cj + dj, k = tileKey(i, j);
     if (tiles.has(k) || (retryAt.get(k) || 0) > now) continue;
     const d = Math.hypot(i*T - player.x, j*T - player.z);
-    if (Math.max(Math.abs(di), Math.abs(dj)) === 2){ const fx = Math.sin(player.h), fz = Math.cos(player.h); if ((i*T - player.x)*fx + (j*T - player.z)*fz < 0) continue; }
+    if (Math.max(Math.abs(di), Math.abs(dj)) > base){ const fx = Math.sin(player.h), fz = Math.cos(player.h); if ((i*T - player.x)*fx + (j*T - player.z)*fz < 0) continue; }
     want.push([d, i, j, k]);
   }
-  for (const [k, t] of tiles) if (Math.max(Math.abs(t.i - ci), Math.abs(t.j - cj)) > 3 && t.status === 'ready') unloadTile(k, t);
+  for (const [k, t] of tiles) if (Math.max(Math.abs(t.i - ci), Math.abs(t.j - cj)) > R + 1 && t.status === 'ready') unloadTile(k, t);
   document.querySelector('#loading').style.opacity = (want.length || active) ? 1 : 0;
   want.sort((a, b) => a[0] - b[0]);
-  while (active < 2 && want.length){
+  while (active < (isTouch ? 2 : 3) && want.length){
     const [, i, j, k] = want.shift();
     loadTile(i, j, k).then(() => setTimeout(pumpTiles, 30));
   }
