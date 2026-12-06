@@ -123,12 +123,15 @@ function applyNight(force){
   photo.lastNight = state.night;
 }
 
-const ray = new THREE.Raycaster(); ray.firstHitOnly = true;
+const ray = new THREE.Raycaster();
+const MAX_PIECE = 15000;    // on ignore les morceaux géants (plus de 15 km) : ils passent sous le sol à cause de la courbure de la Terre
+function pieceSize(o){ const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const s = o.matrixWorld.getMaxScaleOnAxis(); return g.boundingSphere.radius*s; }
+function precise(hits){ for (const h of hits) if (pieceSize(h.object) <= MAX_PIECE) return h; return null; }
 const DOWN = new THREE.Vector3(0, -1, 0), O = new THREE.Vector3();
 let budget = 0;
 function castDown(x, y, z, far){
   O.set(x, y, z); ray.set(O, DOWN); ray.far = far;
-  const hit = ray.intersectObject(photo.wrap, true)[0];
+  const hit = precise(ray.intersectObject(photo.wrap, true));
   return hit ? hit.point.y : null;
 }
 // hauteur du sol sous (x, z), en partant un peu au-dessus de refY pour ne pas se poser sur les arbres
@@ -150,7 +153,7 @@ function castLoaded(x, y, z, far){
     const attached = sc.parent === g; if (!attached) g.add(sc);
     sc.updateMatrixWorld(true);
     O.set(x, y, z); ray.set(O, DOWN); ray.far = far;
-    sc.traverse(o => { if (!o.isMesh) return; const hits = []; THREE.Mesh.prototype.raycast.call(o, ray, hits);
+    sc.traverse(o => { if (!o.isMesh || pieceSize(o) > MAX_PIECE) return; const hits = []; THREE.Mesh.prototype.raycast.call(o, ray, hits);
       for (const h of hits) if (best === null || h.point.y > best) best = h.point.y; });
     if (!attached) g.remove(sc);
   }
@@ -182,11 +185,19 @@ export function updatePhoto(){
   // quand assez de morceaux sont arrivés : on met le sol à la hauteur 0 et on affiche les photos
   if (!photo.ready && photo.models > 0 && (photo.models >= 12 || now - photo.firstAt > 7000)){
     const h = lowestAround(player.x, player.z);
-    if (h !== null){
-      photo.baseY = h; photo.wrap.position.y -= h; photo.wrap.updateMatrixWorld(true); photo.ready = true;
+    // un sol à plus de 3 km de l'altitude prévue est forcément faux
+    if (h !== null && Math.abs(h) < 3000){
+      photo.wrapY0 ??= photo.wrap.position.y;
+      photo.baseY = h; photo.wrap.position.y -= h; photo.wrap.updateMatrixWorld(true); photo.ready = true; photo.readyT = now;
       if (photo.scout){ t.deleteCamera(photo.scout); photo.scout = null; }
     }
   }
+  // prêt mais rien d'affiché pendant 8 secondes : on annule la mesure et on recommence
+  if (photo.ready && t.visibleTiles.size === 0 && now - photo.readyT > 8000){
+    photo.wrap.position.y = photo.wrapY0; photo.wrap.updateMatrixWorld(true); photo.ready = false; photo.firstAt = now - 7000; photo.retries = (photo.retries || 0) + 1;
+    if (!photo.scout){ photo.scout = new THREE.PerspectiveCamera(70, 1, 5, 60000); t.setCamera(photo.scout); t.setResolution(photo.scout, 384, 384); }
+  }
+  if (t.visibleTiles.size) photo.readyT = now;
   if (!photo.ready && !photo.warnedSlow && now - photo.startedAt > 25000){
     photo.warnedSlow = true;
     toast(photo.models ? '📸 Les photos 3D arrivent lentement… patiente encore un peu.' : '📸 Aucune photo 3D reçue. Vérifie ta clé avec « ✅ Valider la clé » dans le menu.', 7000);
@@ -195,7 +206,7 @@ export function updatePhoto(){
 export function photoDebug(){
   const t = photo.tiles; if (!t) return '';
   const st = t.stats || {};
-  return `📸 affichés ${t.visibleTiles.size} · reçus ${photo.models} · en cours ${st.downloading || 0}/${st.parsing || 0} · échecs ${st.failed || 0} · vue ${st.inFrustum || 0} · alt ${photo.elevSrc} ${Math.round(-photo.wrap.position.y)} m` + (photo.lastErr ? ' · ' + photo.lastErr : '');
+  return `📸 v2 · affichés ${t.visibleTiles.size} · reçus ${photo.models} · en cours ${st.downloading || 0}/${st.parsing || 0} · échecs ${st.failed || 0} · vue ${st.inFrustum || 0} · alt ${photo.elevSrc} ${Math.round(-photo.wrap.position.y)} m` + (photo.retries ? ` · essais ${photo.retries}` : '') + (photo.lastErr ? ' · ' + photo.lastErr : '');
 }
 addEventListener('error', e => { if (photo.active) photo.lastErr = String(e.message || '').slice(0, 60); });
 addEventListener('unhandledrejection', e => { if (photo.active) photo.lastErr = String(e.reason && (e.reason.message || e.reason) || '').slice(0, 60); });
