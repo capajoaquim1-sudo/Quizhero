@@ -674,7 +674,9 @@ function loop(now){
     $('#clkc').textContent = `Heure réelle à ${state.place.name.split(' – ')[0]} · ${t.date}` + (myTz !== state.place.tz ? ` · chez toi ${mine}` : '');
     $('#spd').textContent = Math.round(Math.abs(player.v)*3.6);
     const lim = speedLimitHere(); $('#limit').hidden = !lim; if (lim){ $('#limit').textContent = lim; $('#speedo').classList.toggle('fast', Math.abs(player.v)*3.6 > lim + 3); }
-    $('#attrib').innerHTML = photo.active ? (photo.ready && photo.tiles.visibleTiles.size ? attributions() : esc(photoDebug())) : '';
+    const dbg = photo.active && !(photo.ready && photo.tiles.visibleTiles.size);
+    $('#attrib').classList.toggle('dbg', dbg);
+    $('#attrib').innerHTML = photo.active ? (dbg ? esc(photoDebug()) : attributions()) : '';
     $('#npcInfo').textContent = `🚗 ${carObstacles().length} voitures · 🚶 ${pedList().length} piétons`;
   }
   drawMap(lastPois);
