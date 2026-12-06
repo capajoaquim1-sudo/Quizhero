@@ -10,7 +10,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js';
 import { tiles, T, MS, pumpTiles, loadTile, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
   roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible } from './world.js';
-import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus } from './photo.js';
+import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js';
 import { updateLandmarks } from './landmarks.js';
 import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js';
 import { getTextures } from './textures.js';
@@ -674,7 +674,7 @@ function loop(now){
     $('#clkc').textContent = `Heure réelle à ${state.place.name.split(' – ')[0]} · ${t.date}` + (myTz !== state.place.tz ? ` · chez toi ${mine}` : '');
     $('#spd').textContent = Math.round(Math.abs(player.v)*3.6);
     const lim = speedLimitHere(); $('#limit').hidden = !lim; if (lim){ $('#limit').textContent = lim; $('#speedo').classList.toggle('fast', Math.abs(player.v)*3.6 > lim + 3); }
-    $('#attrib').innerHTML = photo.active ? `📸 ${photo.tiles?.visibleTiles.size || 0} · ${photo.models} · ` + (photo.ready ? attributions() : 'chargement…') : '';
+    $('#attrib').innerHTML = photo.active ? (photo.ready && photo.tiles.visibleTiles.size ? attributions() : esc(photoDebug())) : '';
     $('#npcInfo').textContent = `🚗 ${carObstacles().length} voitures · 🚶 ${pedList().length} piétons`;
   }
   drawMap(lastPois);

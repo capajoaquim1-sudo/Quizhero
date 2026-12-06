@@ -52,8 +52,12 @@ export function startPhoto(token, lat, lon, camera, renderer){
   wrap.position.y = -(guessElevation(lat) + geoid(lat, lon));
   fetchElevation(lat, lon).then(h => { if (h !== null && photo.wrap === wrap && !photo.ready){ wrap.position.y = -(h + geoid(lat, lon)); wrap.updateMatrixWorld(true); } });
   tiles.setCamera(camera); tiles.setResolutionFromRenderer(camera, renderer);
+  // caméra éclaireuse : très haut, elle regarde vers le bas et voit forcément les photos,
+  // même si l'altitude estimée est fausse. Elle sert à trouver le vrai sol, puis on la retire.
+  const scout = new THREE.PerspectiveCamera(70, 1, 5, 60000);
+  tiles.setCamera(scout); tiles.setResolution(scout, 384, 384);
   tiles.addEventListener('load-model', ({scene:s}) => {
-    photo.models++;
+    photo.models++; photo.scenes.add(s);
     if (!photo.firstAt) photo.firstAt = performance.now();
     s.traverse(o => {
       if (!o.isMesh) return;
@@ -68,6 +72,7 @@ export function startPhoto(token, lat, lon, camera, renderer){
     });
     applyNight(true);
   });
+  tiles.addEventListener('dispose-model', ({scene:s}) => { photo.scenes.delete(s); }, false);
   tiles.addEventListener('dispose-model', ({scene:s}) => s.traverse(o => {
     if (!o.isMesh) return;
     photo.mats.delete(o.material);
@@ -75,7 +80,7 @@ export function startPhoto(token, lat, lon, camera, renderer){
     if (o.geometry.boundsTree) o.geometry.boundsTree = null;
   }));
   Object.assign(photo, {active:true, tiles, wrap, ready:false, error:null, camera, renderer, baseY:null, lastNight:-1, models:0,
-    startedAt:performance.now(), firstAt:0, warnedSlow:false});
+    startedAt:performance.now(), firstAt:0, warnedSlow:false, scenes:new Set(), elevSrc:'estimée', lastErr:'', scout});
 }
 export function stopPhoto(){
   if (photo.tiles){ scene.remove(photo.wrap); photo.tiles.dispose(); }
@@ -88,8 +93,14 @@ async function fetchElevation(lat, lon){
   try {
     const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lat.toFixed(5)}&longitude=${lon.toFixed(5)}`, {signal:ac.signal});
     const j = await r.json(); clearTimeout(to);
-    const h = j && j.elevation && j.elevation[0]; return isFinite(h) ? h : null;
-  } catch { clearTimeout(to); return null; }
+    const h = j && j.elevation && j.elevation[0]; if (isFinite(h)){ photo.elevSrc = 'open-meteo'; return h; }
+  } catch { clearTimeout(to); }
+  try { // secours
+    const r = await fetch(`https://api.opentopodata.org/v1/srtm90m?locations=${lat.toFixed(5)},${lon.toFixed(5)}`);
+    const j = await r.json(); const h = j && j.results && j.results[0] && j.results[0].elevation;
+    if (isFinite(h)){ photo.elevSrc = 'opentopodata'; return h; }
+  } catch {}
+  photo.elevSrc = 'estimée'; return null;
 }
 // écart approximatif entre le niveau de la mer et l'ellipsoïde GPS selon la région
 function geoid(lat, lon){
@@ -132,10 +143,24 @@ export function groundAt(x, z, refY = 0, force = false){
   return null;
 }
 // le sol est la surface la plus basse autour du point (les arbres et les toits sont plus hauts)
+function castLoaded(x, y, z, far){
+  let best = null;
+  const g = photo.tiles.group; photo.wrap.updateMatrixWorld(true);
+  for (const sc of photo.scenes){
+    const attached = sc.parent === g; if (!attached) g.add(sc);
+    sc.updateMatrixWorld(true);
+    O.set(x, y, z); ray.set(O, DOWN); ray.far = far;
+    sc.traverse(o => { if (!o.isMesh) return; const hits = []; THREE.Mesh.prototype.raycast.call(o, ray, hits);
+      for (const h of hits) if (best === null || h.point.y > best) best = h.point.y; });
+    if (!attached) g.remove(sc);
+  }
+  return best;
+}
 export function lowestAround(x, z){
   let best = null;
   for (const [dx, dz] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]){
-    const h = castDown(x + dx, 30000, z + dz, 60000);
+    let h = castDown(x + dx, 30000, z + dz, 60000);
+    if (h === null && photo.scenes.size) h = castLoaded(x + dx, 30000, z + dz, 60000);
     if (h !== null && (best === null || h < best)) best = h;
   }
   return best;
@@ -146,6 +171,10 @@ export function updatePhoto(){
   budget = 3;
   const t = photo.tiles;
   t.setResolutionFromRenderer(photo.camera, photo.renderer);
+  if (photo.scout){
+    photo.scout.position.set(player.x, 2500 + (photo.wrap.position.y < 0 ? 0 : photo.wrap.position.y), player.z + .01);
+    photo.scout.lookAt(player.x, -3000, player.z); photo.scout.updateMatrixWorld();
+  }
   photo.camera.updateMatrixWorld();
   t.update();
   applyNight(false);
@@ -155,6 +184,7 @@ export function updatePhoto(){
     const h = lowestAround(player.x, player.z);
     if (h !== null){
       photo.baseY = h; photo.wrap.position.y -= h; photo.wrap.updateMatrixWorld(true); photo.ready = true;
+      if (photo.scout){ t.deleteCamera(photo.scout); photo.scout = null; }
     }
   }
   if (!photo.ready && !photo.warnedSlow && now - photo.startedAt > 25000){
@@ -162,6 +192,13 @@ export function updatePhoto(){
     toast(photo.models ? '📸 Les photos 3D arrivent lentement… patiente encore un peu.' : '📸 Aucune photo 3D reçue. Vérifie ta clé avec « ✅ Valider la clé » dans le menu.', 7000);
   }
 }
+export function photoDebug(){
+  const t = photo.tiles; if (!t) return '';
+  const st = t.stats || {};
+  return `📸 affichés ${t.visibleTiles.size} · reçus ${photo.models} · en cours ${st.downloading || 0}/${st.parsing || 0} · échecs ${st.failed || 0} · vue ${st.inFrustum || 0} · alt ${photo.elevSrc} ${Math.round(-photo.wrap.position.y)} m` + (photo.lastErr ? ' · ' + photo.lastErr : '');
+}
+addEventListener('error', e => { if (photo.active) photo.lastErr = String(e.message || '').slice(0, 60); });
+addEventListener('unhandledrejection', e => { if (photo.active) photo.lastErr = String(e.reason && (e.reason.message || e.reason) || '').slice(0, 60); });
 export function photoStatus(){
   if (!photo.active) return '';
   return photo.ready ? '' : `📸 Photos 3D : ${photo.models} morceaux reçus…`;
