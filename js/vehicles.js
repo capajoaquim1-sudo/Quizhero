@@ -330,8 +330,19 @@ function buildCockpit(v, spec){
   for (const s of [-1, 1]) beam(g, new THREE.Vector3(s*(W/2 - .1), c.dashTop, dz1 - .05), new THREE.Vector3(s*(W/2 - .14), c.roofY - .03, c.eyeZ + .25), .045, trim);
   const header = new THREE.Mesh(new THREE.BoxGeometry(W - .2, .04, .1), trim); header.position.set(0, c.roofY - .04, c.eyeZ + .25); g.add(header);
   const mirror = new THREE.Mesh(new THREE.BoxGeometry(.24, .07, .03), trim); mirror.position.set(0, c.roofY - .12, c.eyeZ + .3); g.add(mirror);
-  const mglass = new THREE.Mesh(new THREE.PlaneGeometry(.22, .055), new THREE.MeshStandardMaterial({color:'#9fb4c8', metalness:1, roughness:.05})); mglass.position.set(0, c.roofY - .12, c.eyeZ + .284); mglass.rotation.y = Math.PI; g.add(mglass);
-  v.cockpit = {g, wheel:wheelG, needle:nh, eye:new THREE.Vector3(side, c.eyeY, c.eyeZ), maxKmh:Math.round(spec.maxV*3.6/20)*20};
+  // rétroviseur central : en haut du pare-brise, au milieu, tourné vers le conducteur
+  const my = Math.min(c.roofY - .1, c.eyeY + .12), mz = c.eyeZ + .6, yaw = Math.atan2(side, -.6);
+  mirror.position.set(0, my, mz + .012); mirror.rotation.y = yaw; mirror.scale.set(1.15, 1.1, 1);
+  const mglass = new THREE.Mesh(new THREE.PlaneGeometry(.26, .068), new THREE.MeshStandardMaterial({color:'#9fb4c8', metalness:1, roughness:.05}));
+  mglass.position.set(Math.sin(yaw)*.025, my, mz + Math.cos(yaw)*.025); mglass.rotation.y = yaw; g.add(mglass);
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(.025, Math.max(.02, c.roofY - my - .02), .025), trim); stem.position.set(0, (my + c.roofY)/2, mz + .03); g.add(stem);
+  const mirrors = [mglass];
+  if (v.prof){   // rétroviseurs extérieurs, visibles depuis le siège
+    for (const sd of [-1, 1]){
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(.12, .075), mglass.material); m.position.set(sd*(W/2 + .02), v.prof.belt + .02, v.prof.f - .2 - .115); m.rotation.y = Math.PI; g.add(m); mirrors.push(m);
+    }
+  }
+  v.cockpit = {g, wheel:wheelG, needle:nh, mirrors, eye:new THREE.Vector3(side, c.eyeY, c.eyeZ), maxKmh:Math.round(spec.maxV*3.6/20)*20};
 }
 let leftFn = () => false;
 export function setDriveSide(fn){ leftFn = fn; }

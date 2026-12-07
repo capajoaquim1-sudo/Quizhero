@@ -699,7 +699,43 @@ function loop(now){
   drawMap(lastPois);
   render();
 }
-function render(){ if (composer) composer.render(); else renderer.render(scene, camera); }
+/* ---- rétroviseurs : une caméra filme derrière la voiture ---- */
+const RW = isTouch ? 256 : 400, RH = isTouch ? 96 : 140;
+const rearRT = new THREE.WebGLRenderTarget(RW, RH, {samples: isTouch ? 0 : 2});
+const rearCam = new THREE.PerspectiveCamera(50, RW/RH, .3, 700);
+const mirrorTex = rearRT.texture; mirrorTex.wrapS = THREE.RepeatWrapping; mirrorTex.repeat.x = -1; mirrorTex.offset.x = 1;   // image inversée comme un vrai miroir
+const mirrorMat = new THREE.MeshBasicMaterial({map:mirrorTex});
+const ovScene = new THREE.Scene(), ovCam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
+const ovFrame = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({color:'#121315'}));
+const ovView = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({map:mirrorTex}));
+ovView.position.z = .5; ovScene.add(ovFrame, ovView);
+let rearTick = 0;
+function renderMirrors(){
+  const ck = player.veh?.cockpit, inside = state.camMode === 2 && ck, overlay = state.camMode === 0 && state.running;
+  if (!inside && !overlay) return;
+  if (ck && ck.mirrors[0].material !== mirrorMat) for (const m of ck.mirrors) m.material = mirrorMat;
+  if (rearTick++ % (isTouch ? 3 : 2) === 0){
+    const fx = Math.sin(player.h), fz = Math.cos(player.h), sp = state.vehicle;
+    const back = sp.id === 'train' ? sp.len/2 + 3*4.3 + 1 : sp.len/2 + .4, hy = player.y + (inside ? ck.eye.y + .15 : 1.5);
+    rearCam.position.set(player.x - fx*back, hy, player.z - fz*back);
+    rearCam.lookAt(player.x - fx*(back + 40), hy - .9, player.z - fz*(back + 40));
+    const au = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+    if (ck) ck.g.visible = false;
+    renderer.setRenderTarget(rearRT); renderer.render(scene, rearCam); renderer.setRenderTarget(null);
+    if (ck) ck.g.visible = !!inside;
+    renderer.shadowMap.autoUpdate = au;
+  }
+  if (overlay){
+    // rétroviseur en haut de l'écran en vue de derrière
+    const W = innerWidth, H = innerHeight, narrow = W < 600, w = Math.min(narrow ? 150 : 300, W*.34), h = w*RH/RW;
+    const top = isTouch ? (narrow ? 176 : 64) : 16;
+    ovCam.right = W; ovCam.top = H; ovCam.updateProjectionMatrix();
+    ovView.scale.set(w, h, 1); ovView.position.set(W/2, H - top - h/2, .5);
+    ovFrame.scale.set(w + 6, h + 6, 1); ovFrame.position.set(W/2, H - top - h/2, 0);
+    renderer.autoClear = false; renderer.clearDepth(); renderer.render(ovScene, ovCam); renderer.autoClear = true;
+  }
+}
+function render(){ if (composer) composer.render(); else renderer.render(scene, camera); if (state.running) renderMirrors(); }
 
 /* =========================== MENU =========================== */
 let selPlace = CITIES[0], selVeh = VEHICLES[0];
@@ -887,4 +923,4 @@ $('#forgetToken').onclick = () => { saveToken(''); $('#ionToken').value = ''; $(
 camera.position.set(0, 60, 120); camera.lookAt(0, 0, 0);
 applyQuality();
 requestAnimationFrame(loop);
-window.__game = {state, player, tiles, keys, roadNet, photo, groundAt};
+window.__game = {state, player, tiles, keys, roadNet, photo, groundAt}; Object.defineProperty(window, '__npc', {get: () => carObstacles()});
