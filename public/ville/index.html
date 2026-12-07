@@ -211,7 +211,7 @@
     #btns{bottom:auto;left:auto;right:156px;top:12px;flex-direction:row;gap:4px}
     #btns button{width:40px;height:40px;padding:0;justify-content:center}
     #btns button span{display:none}
-    #clock{left:12px;top:12px;padding:6px 10px;max-width:calc(100vw - 480px);min-width:120px}
+    #clock{left:12px;top:12px;padding:6px 10px;max-width:calc(100vw - 520px);min-width:120px}
     #clock .t{font-size:16px}
     #toast{top:60px}
     #speedo{left:50%;transform:translateX(-50%);bottom:12px;padding:8px 12px}
@@ -366,6 +366,7 @@
     <button id="bCam" aria-label="Caméra"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg><span>Caméra</span></button>
     <button id="bDay" aria-label="Heure"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span id="bDayL">Heure réelle</span></button>
     <button id="bQual" aria-label="Qualité"><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg><span id="bQualL">Beau</span></button>
+    <button id="bWx" aria-label="Météo"><svg class="i" viewBox="0 0 24 24"><path d="M17.5 19H8a5 5 0 1 1 1.2-9.86A6 6 0 0 1 20.5 12 3.5 3.5 0 0 1 17.5 19z"/></svg><span id="bWxL">Météo réelle</span></button>
     <button id="bNames" aria-label="Noms des lieux"><svg class="i" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span>Noms des lieux</span></button>
     <button id="bSnd" aria-label="Son"><svg class="i" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span id="bSndL">Son</span></button>
   </div>
@@ -406,6 +407,6 @@
 <div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div></div>
 
 <script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
-<script type="module" src="./js/main.js?v=23"></script>
+<script type="module" src="./js/main.js?v=24"></script>
 </body>
 </html>
