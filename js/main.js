@@ -7,16 +7,16 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js';
-import { tiles, T, MS, pumpTiles, loadTile, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
-  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js';
-import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js';
-import { updateLandmarks } from './landmarks.js';
-import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js';
-import { getTextures } from './textures.js';
-import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js';
+import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js?v=25';
+import { tiles, T, MS, pumpTiles, loadTile, preloadArea, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
+  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js?v=25';
+import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js?v=25';
+import { updateLandmarks } from './landmarks.js?v=25';
+import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js?v=25';
+import { getTextures } from './textures.js?v=25';
+import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js?v=25';
 setDriveSide(() => state.driveLeft);
-import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js';
+import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js?v=25';
 
 const CITIES = [
   {id:'geneve',   name:'Genève',        flag:'🇨🇭', lat:46.2036, lon:6.1452,   tz:'Europe/Zurich',     ds:'Rues Basses'},
@@ -154,7 +154,7 @@ function applyQuality(){
     composer.addPass(new OutputPass());
     grade = new ShaderPass(GradeShader); composer.addPass(grade);
   }
-  scene.fog.density = isTouch ? .0012 : .0007;   // le brouillard cache le bord de la zone chargée
+  scene.fog.density = isTouch ? .0009 : .00055;   // le brouillard cache le bord de la zone chargée
   $('#bQualL').textContent = q.name;
 }
 addEventListener('resize', () => {
@@ -630,7 +630,7 @@ function updateSky(){
   sunGlow.material.opacity *= 1 - oc;
   SU.turbidity.value += oc*9;
   const q = QUALITY[state.quality];
-  scene.fog.density = (isTouch ? .0012 : .0007)*(1 + W.fog*9 + W.rain*1.8 + W.snow*2.5);
+  scene.fog.density = (isTouch ? .0009 : .00055)*(1 + W.fog*9 + W.rain*1.8 + W.snow*2.5);
   scene.fog.color.lerp(tmpC.set(state.night > .5 ? '#151a22' : '#a7adb3'), Math.max(W.fog, oc*.6));
   if (grade){ grade.uniforms.uWarm.value = golden*(1 - oc); grade.uniforms.uSat.value = 1.08 - .2*oc; }
   if (bloom){ bloom.strength = .18 + .32*state.night; bloom.threshold = 1.0; bloom.radius = .35; }
@@ -936,10 +936,16 @@ async function start(){
     if (!photoErr){ saveToken(token); startPhoto(token, selPlace.lat, selPlace.lon, camera, renderer); photoOK = true; }
   }
   $('#ovsub').textContent = photoOK ? '📸 Les vrais bâtiments en photo et les rues arrivent… (quelques secondes)' : 'Les vraies rues, maisons, écoles, parcs et arbres arrivent depuis OpenStreetMap (quelques secondes)';
-  // on n'attend pas plus de 20 secondes le serveur de cartes : on peut déjà rouler
-  const first = loadTile(0, 0, tileKey(0, 0));
-  const slow = await Promise.race([first.then(() => false), new Promise(r => setTimeout(() => r(true), 20000))]);
+  // le premier kilomètre autour de toi est chargé avant de rouler (le reste arrive ensuite en arrière-plan)
+  $('#ovbar').hidden = false; $('#ovbar i').style.width = '4%';
+  const pre = await preloadArea(1, (n, tot) => {
+    if (state.gen !== myGen) return;
+    $('#ovbar i').style.width = Math.max(4, n/tot*100) + '%';
+    $('#ovsub').textContent = `Le premier kilomètre autour de toi : ${n} sur ${tot} quartiers prêts${photoOK ? ' · photos 3D en route' : ''}`;
+  });
+  $('#ovbar').hidden = true;
   if (state.gen !== myGen) return;
+  const slow = !pre.center;
   updateSky();
   if (slow || tiles.get(tileKey(0, 0))?.status !== 'ready'){ state.waitSpawn = true; spawnAt(0, 0, false); setTimeout(() => toast('⏳ Le serveur de cartes est lent : les rues arrivent, tu peux déjà rouler.', 5000), 3700); }
   else spawnAt(0, 0, true);
@@ -979,4 +985,4 @@ $('#forgetToken').onclick = () => { saveToken(''); $('#ionToken').value = ''; $(
 camera.position.set(0, 60, 120); camera.lookAt(0, 0, 0);
 applyQuality();
 requestAnimationFrame(loop);
-window.__game = {state, player, tiles, keys, roadNet, photo, groundAt}; Object.defineProperty(window, '__npc', {get: () => carObstacles()});
+window.__game = {state, player, tiles, keys, roadNet, photo, groundAt, camera}; Object.defineProperty(window, '__npc', {get: () => carObstacles()});
