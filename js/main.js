@@ -7,16 +7,18 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js?v=25';
+import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js?v=26';
 import { tiles, T, MS, pumpTiles, loadTile, preloadArea, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
-  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js?v=25';
-import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js?v=25';
-import { updateLandmarks } from './landmarks.js?v=25';
-import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js?v=25';
-import { getTextures } from './textures.js?v=25';
-import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js?v=25';
+  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js?v=26';
+import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js?v=26';
+import { updateLandmarks } from './landmarks.js?v=26';
+import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js?v=26';
+import { getTextures } from './textures.js?v=26';
+import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js?v=26';
 setDriveSide(() => state.driveLeft);
-import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js?v=25';
+import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js?v=26';
+import { initRide, updateRide, rideVehicle, rideEvent, rideNav, rideMarkers, rideMusic, togglePanel, focusChat, rideStop } from './ride.js?v=26';
+import { drawScreen } from './interior.js?v=26';
 
 const CITIES = [
   {id:'geneve',   name:'Genève',        flag:'🇨🇭', lat:46.2036, lon:6.1452,   tz:'Europe/Zurich',     ds:'Rues Basses'},
@@ -166,6 +168,7 @@ addEventListener('resize', () => {
 const keys = {};
 addEventListener('keydown', e => {
   if (!state.running) return;
+  if (e.target.closest?.('input,textarea')){ if (e.code === 'Escape') e.target.blur(); return; }
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
   if (e.repeat){ keys[e.code] = true; return; }
   keys[e.code] = true;
@@ -179,10 +182,12 @@ addEventListener('keydown', e => {
     case 'KeyG': cycleQuality(); break;
     case 'Comma': setBlink(state.blink === 1 ? 0 : 1); break;
     case 'Period': setBlink(state.blink === -1 ? 0 : -1); break;
-    case 'Escape': openMenu(); break;
+    case 'Escape': if (!$('#ridePanel').hidden) togglePanel(false); else openMenu(); break;
+    case 'KeyP': togglePanel(); break;
+    case 'Enter': if (focusChat()) e.preventDefault(); break;
   }
 });
-addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('keyup', e => { if (!e.target.closest?.('input,textarea')) keys[e.code] = false; });
 for (const b of document.querySelectorAll('.tkey[data-k]')){
   const k = b.dataset.k;
   b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = true; b.classList.add('on'); b.setPointerCapture(e.pointerId); });
@@ -302,11 +307,11 @@ function physics(dt){
   const blocked = (x, z, h) => collides(x, z, h, L, W) || hitCar(x, z, h, L, W);
   const inside = collides(P.x, P.z, P.h, L, W);
   const car = hitCar(P.x + dx, P.z + dz, nh, L, W);
-  if (car){ if (Math.abs(P.v) > 2.5){ sfx.thud(Math.min(1, Math.abs(P.v)/20)); shake = Math.min(1, Math.abs(P.v)/15); } bumpCar(car); P.v = Math.abs(P.v) > 2 ? -P.v*.25 : 0; return; }
+  if (car){ rideEvent('bump', Math.abs(P.v)); if (Math.abs(P.v) > 2.5){ sfx.thud(Math.min(1, Math.abs(P.v)/20)); shake = Math.min(1, Math.abs(P.v)/15); } bumpCar(car); P.v = Math.abs(P.v) > 2 ? -P.v*.25 : 0; return; }
   if (inside || !blocked(P.x + dx, P.z + dz, nh)){ P.x += dx; P.z += dz; P.h = nh; }
   else if (!blocked(P.x + dx, P.z, nh)){ P.x += dx; P.h = nh; P.v *= Math.pow(.25, dt); scrape(); }
   else if (!blocked(P.x, P.z + dz, nh)){ P.z += dz; P.h = nh; P.v *= Math.pow(.25, dt); scrape(); }
-  else { if (Math.abs(P.v) > 2.5){ sfx.thud(Math.min(1, Math.abs(P.v)/20)); shake = Math.min(1, Math.abs(P.v)/15); } P.v = Math.abs(P.v) > 2 ? -P.v*.25 : 0; }
+  else { rideEvent('bump', Math.abs(P.v)); if (Math.abs(P.v) > 2.5){ sfx.thud(Math.min(1, Math.abs(P.v)/20)); shake = Math.min(1, Math.abs(P.v)/15); } P.v = Math.abs(P.v) > 2 ? -P.v*.25 : 0; }
 }
 function scrape(){ const t = performance.now(); if (t - lastScrape > 400 && Math.abs(player.v) > 4){ lastScrape = t; sfx.thud(.25); } }
 
@@ -358,8 +363,9 @@ function speedLimitHere(){
       if (d < bd){ bd = d; best = rd; }
     }
   }
-  if (!best || bd > best.w/2 + 3) return 0;
-  return best.maxspeed || DEF_LIMIT[best.kind] || 50;
+  if (!best || bd > best.w/2 + 3){ state.road = null; return state.limit = 0; }
+  state.road = best;
+  return state.limit = best.maxspeed || DEF_LIMIT[best.kind] || 50;
 }
 function freeSpot(x, z, h){
   const sp = state.vehicle;
@@ -459,6 +465,9 @@ function updateCamera(dt){
   camera.fov = (inside ? 72 : 62) + Math.min(inside ? 8 : 14, sp*.25); camera.near = inside ? .04 : .3; camera.updateProjectionMatrix();
   if (player.veh?.cockpit){
     const ck = player.veh.cockpit; ck.g.visible = !!inside;
+    if (ck.driver) ck.driver.root.visible = !inside;
+    if (ck.driverSeat) ck.driverSeat.visible = !(inside && Math.abs(LOOK.yaw) > 1.2);
+    if (ck.gear){ const gz = (isTouch ? TC.gear < 0 : player.v < -.3) ? -.004 : Math.abs(player.v) < .05 && !isTouch ? -.02 : .026; ck.gear.position.z += (gz - ck.gear.position.z)*.3; }
     for (const m of player.veh.hideInside || []) m.visible = !inside;
     document.body.classList.toggle('inside', !!inside);
     if (ck.wheel) ck.wheel.rotation.z = -player.steer*5.5;
@@ -537,6 +546,7 @@ const sfx = {
   mute(m){ if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : .7, this.ctx.currentTime, .05); },
 };
 setNpcHooks({honk: d => sfx.honk(d), ground: (x, z, ref) => photo.ready ? groundAt(x, z, ref) : null});
+const CUR = {CH:'CHF', US:'$', CA:'$', GB:'£', JP:'¥', AU:'$', BR:'R$', AE:'AED', TR:'₺'};
 
 /* =========================== RADAR =========================== */
 const RMAX = 3; let nextBeep = 0;
@@ -556,6 +566,7 @@ function radar(now){
   const lw = player.veh.wagons.at(-1);
   const rear = lw ? sensors((lw.F.x + lw.R.x)/2, (lw.F.z + lw.R.z)/2, Math.atan2(lw.F.x - lw.R.x, lw.F.z - lw.R.z), lw.L, 2.1, true) : sensors(P.x, P.z, P.h, sp.len, sp.wid, true);
   const left = sideSensor(P.x, P.z, P.h, sp.wid, 1), right = sideSensor(P.x, P.z, P.h, sp.wid, -1);
+  state.radarVals = {front, rear, left, right};
   const lvl = d => d < .5 ? 3 : d < 1.2 ? 2 : d < RMAX ? 1 : 0;
   const colr = d => d < .5 ? '#e5807a' : d < 1.2 ? '#e0a253' : d < RMAX ? '#d9c45a' : 'rgba(236,236,240,.14)';
   const fl = lvl(front), rl = lvl(rear);
@@ -574,6 +585,14 @@ function radar(now){
   if (d < .35){ sfx.continuous(true); return; }
   sfx.continuous(false);
   if (now >= nextBeep){ sfx.beep(front < rear ? 1250 : 1000); nextBeep = now + 70 + d*330; }
+}
+
+/* ---- écran central de la voiture : radar de recul, navigation, rue ---- */
+function updateCarScreen(t){
+  const ck = player.veh?.cockpit; if (!ck?.screen) return;
+  const rv = state.radarVals, near = state.radarOn && rv && Math.min(rv.front, rv.rear, rv.left, rv.right) < RMAX;
+  drawScreen(ck, {time:t.str.slice(0, 5), temp: W.real?.temp != null ? Math.round(W.real.temp) + ' °C' : '', radar: near ? rv : null, nav: rideNav(),
+    street: state.road?.name || '', city: state.place.name.split(' – ')[0], limit: state.limit || 0, music: rideMusic(), speed: Math.round(Math.abs(player.v)*3.6)});
 }
 
 /* =========================== HEURE / CIEL =========================== */
@@ -652,6 +671,12 @@ function drawMap(pois){
   mg.setTransform(1, 0, 0, 1, 0, 0);
   mg.font = `${state.bigMap ? 16 : 13}px system-ui`; mg.textAlign = 'center'; mg.textBaseline = 'middle';
   for (const [, , p] of pois || []){ if (p.prio < 2) continue; const x = W/2 + (p.x - player.x)*z, y = W/2 + (p.z - player.z)*z; if (x > 8 && y > 8 && x < W - 8 && y < W - 8){ mg.beginPath(); mg.arc(x, y, p.prio >= 3 ? 3.5 : 2.5, 0, 7); mg.fillStyle = p.prio >= 3 ? '#ececef' : '#a3a4ab'; mg.fill(); mg.lineWidth = 1; mg.strokeStyle = '#121315'; mg.stroke(); } }
+  for (const m of rideMarkers()){
+    let x = W/2 + (m.x - player.x)*z, y = W/2 + (m.z - player.z)*z; const out = x < 10 || y < 10 || x > W - 10 || y > W - 10;
+    if (out){ const dx = x - W/2, dy = y - W/2, k = (W/2 - 10)/Math.max(Math.abs(dx), Math.abs(dy)); x = W/2 + dx*k; y = W/2 + dy*k; }
+    mg.beginPath(); mg.arc(x, y, out ? 5 : 7, 0, 7); mg.fillStyle = m.color; mg.fill(); mg.lineWidth = 2; mg.strokeStyle = '#121315'; mg.stroke();
+    if (!out){ mg.beginPath(); mg.arc(x, y, 11 + Math.sin(state.time*4)*2, 0, 7); mg.strokeStyle = m.color; mg.lineWidth = 1.5; mg.stroke(); }
+  }
   mg.save(); mg.translate(W/2, W/2); mg.rotate(-player.h + Math.PI);
   mg.fillStyle = '#f2c230'; mg.strokeStyle = '#121315'; mg.lineWidth = 1.5;
   mg.beginPath(); mg.moveTo(0, -9); mg.lineTo(6, 7); mg.lineTo(0, 3); mg.lineTo(-6, 7); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
@@ -694,6 +719,7 @@ function loop(now){
   const flashing = sp.horn === 'siren' && keys.KeyH;
   v.flash.forEach((m, k) => m.emissiveIntensity = flashing ? ((Math.floor(now/170) + k) % 2 ? 8 : .1) : .2);
   sfx.horn(!!keys.KeyH); sfx.engine(player.v, sp.eng, true);
+  if (keys.KeyH && !state.hornWas) rideEvent('horn'); state.hornWas = !!keys.KeyH;
   if (state.blink){
     const on = Math.floor(now/400) % 2 === 0;
     if (on !== state.blinkOn){ state.blinkOn = on; sfx.tone(on ? 1900 : 1500, .015, .08, 'square'); $('#blinkHud').style.opacity = on ? 1 : .15; }
@@ -710,7 +736,7 @@ function loop(now){
     p.material.opacity = Math.max(0, p.userData.life/2.4*.45);
     if (p.userData.life <= 0){ scene.remove(p); p.material.dispose(); smokes.splice(k, 1); }
   }
-  updateNpc(dt); updateWorld(dt); updateLandmarks(); updateLook(dt, now);
+  updateNpc(dt); updateWorld(dt); updateLandmarks(); updateLook(dt, now); updateRide(dt);
   updateWeather(dt, camera); sfx.rain(W.rain);
   if ((state.wxT = (state.wxT || 0) - dt) < 0){ state.wxT = .5; setWeatherLook(W.wet, W.snowAcc, state.dayF); }
   // suspension : la caisse plonge au freinage, se cabre en accélérant et penche dans les virages
@@ -749,6 +775,7 @@ function loop(now){
     $('#attrib').classList.toggle('dbg', dbg);
     $('#attrib').innerHTML = photo.active ? (dbg ? esc(photoDebug()) : attributions()) : '';
     $('#npcInfo').textContent = `${carObstacles().length} voitures · ${pedList().length} piétons`;
+    updateCarScreen(t);
   }
   drawMap(lastPois);
   render();
@@ -912,7 +939,7 @@ async function start(){
   sfx.setHornType(selVeh.horn);
   $('#vehname').textContent = selVeh.name;
   if (player.veh){ scene.remove(player.veh.root); for (const w of player.veh.wagons) scene.remove(w.g); }
-  if (samePlace){ player.veh = buildVehicle(selVeh); spawnAt(player.x, player.z, true); state.running = true; return; }
+  if (samePlace){ player.veh = buildVehicle(selVeh); spawnAt(player.x, player.z, true); rideVehicle(player.veh, false); state.running = true; return; }
   lastCity = CITIES.includes(selPlace) ? selPlace : lastCity;
   state.running = false; state.gen++; state.warned = false; state.waitSpawn = false;
   const myGen = state.gen;
@@ -923,6 +950,7 @@ async function start(){
   fetchWeather(selPlace.lat, selPlace.lon);
   Object.assign(player, {x:0, z:0, h:0, v:0, steer:0, camH:0});
   player.veh = buildVehicle(selVeh);
+  rideVehicle(player.veh, true);
   startWorld();
   $('#overlay').hidden = false;
   $('#ovtxt').textContent = `${selPlace.flag} Téléchargement de ${selPlace.name}…`;
@@ -959,7 +987,7 @@ async function start(){
   clearTimeout(state.helpT); $('#help').style.display = ''; state.helpT = setTimeout(() => $('#help').style.display = 'none', 20000);
 }
 function openMenu(){
-  state.running = false; Object.keys(keys).forEach(k => keys[k] = false); sfx.engine(0, 50, false); sfx.horn(false); sfx.continuous(false);
+  state.running = false; Object.keys(keys).forEach(k => keys[k] = false); sfx.engine(0, 50, false); sfx.horn(false); sfx.continuous(false); rideStop(); togglePanel(false);
   $('#menu').hidden = false; $('#hud').hidden = true; renderMenu();
 }
 $('#go').onclick = start;
@@ -985,4 +1013,5 @@ $('#forgetToken').onclick = () => { saveToken(''); $('#ionToken').value = ''; $(
 camera.position.set(0, 60, 120); camera.lookAt(0, 0, 0);
 applyQuality();
 requestAnimationFrame(loop);
+initRide({sfx, cityTime, weather: weatherLabel, nearestRoad, speedLimit: () => state.limit || 0, currency: () => CUR[CITY_CC[state.place?.id] || state.place?.cc] || '€'});
 window.__game = {state, player, tiles, keys, roadNet, photo, groundAt, camera}; Object.defineProperty(window, '__npc', {get: () => carObstacles()});

@@ -143,7 +143,60 @@
   #radar svg{display:block;margin:0 auto}
   #radar .lbl{font-size:11px;color:var(--h-t2);font-variant-numeric:tabular-nums;margin-top:4px}
   #radar.off{display:none}
-  body.inside #radar{bottom:auto;top:72px}
+  body.inside #radar{display:none}
+  body.chatting #radar{bottom:auto;top:118px}
+  body.chatting #blinkHud{bottom:auto;top:72px}
+  /* discussion avec les passagers */
+  #chat{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:min(440px,calc(100vw - 520px));min-width:300px;padding:8px;
+    pointer-events:auto;display:flex;flex-direction:column;gap:6px}
+  #chat[hidden]{display:none}
+  #chatStat{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--h-t2);padding:0 4px;white-space:nowrap;overflow:hidden}
+  #chatStat b{color:var(--h-acc);font-weight:600}
+  #chatStat span{overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+  #chatStat em{font-style:normal;color:var(--h-t1);font-variant-numeric:tabular-nums}
+  #chatLog{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;max-height:176px;overflow:hidden}
+  #chatLog p{margin:0;font-size:14px;line-height:1.35;padding:6px 10px;border-radius:10px;background:var(--h-s2);max-width:92%;align-self:flex-start}
+  #chatLog p b{display:block;font-size:11px;font-weight:600;color:var(--h-acc);margin-bottom:1px}
+  #chatLog p.me{align-self:flex-end;background:#3a3214}
+  #chatLog p.me b{color:var(--h-t2)}
+  #chatLog p.sys{background:none;color:var(--h-t2);font-size:12px;padding:2px 4px}
+  #chatLog p.sys b{display:inline;margin-right:6px;font-size:12px}
+  #chatForm{display:flex;gap:4px}
+  #chatIn{flex:1;min-width:0;height:36px;border-radius:10px;border:1px solid var(--h-line2);background:#1d1e21;color:var(--h-t1);padding:0 10px;
+    font:400 15px/1 Barlow,system-ui,sans-serif}
+  #chatIn::placeholder{color:var(--h-t3)}
+  #chatIn:focus{outline:none;border-color:rgba(242,194,48,.6)}
+  #chatForm button{width:36px;height:36px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid var(--h-line);
+    background:var(--h-s2);color:var(--h-t2);transition:background-color .15s var(--h-ease),color .15s var(--h-ease)}
+  #chatForm button:hover{color:var(--h-t1)}
+  #chatForm button[hidden]{display:none}
+  #chatMic.on{background:#5a1f1c;border-color:rgba(229,128,122,.6);color:#ffb3ad}
+  /* panneau Passagers : famille, taxi, bus */
+  #ridePanel{position:absolute;right:180px;bottom:16px;width:360px;max-height:calc(100vh - 32px);overflow:auto;padding:16px;pointer-events:auto}
+  #ridePanel[hidden]{display:none}
+  .rp-h{display:flex;align-items:center;gap:8px}
+  .rp-h b{font-size:16px;font-weight:600}
+  .rp-h span{flex:1;font-size:12px;color:var(--h-t3)}
+  .rp-h button{width:32px;height:32px;border-radius:8px;border:1px solid var(--h-line);background:none;color:var(--h-t2);display:flex;align-items:center;justify-content:center}
+  .rp-t{font-size:12px;color:var(--h-t3);margin:16px 0 8px}
+  .rp-fam{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+  .rp-fam button,.rp-jobs button{border-radius:10px;border:1px solid var(--h-line);background:var(--h-s2);color:var(--h-t2);text-align:left;
+    transition:background-color .15s var(--h-ease),border-color .15s var(--h-ease),color .15s var(--h-ease)}
+  .rp-fam button{height:40px;display:flex;align-items:center;gap:8px;padding:0 10px;font:500 13px/1 Barlow,system-ui,sans-serif}
+  .rp-fam button i{width:20px;height:20px;border-radius:50%;flex:none;background:linear-gradient(var(--h) 0 40%,var(--c) 40%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+  .rp-fam button.on{border-color:rgba(242,194,48,.55);color:var(--h-t1);background:#2e2914}
+  .rp-fam button.on::after{content:"";margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--h-acc)}
+  .rp-fam button:disabled,.rp-jobs button:disabled{opacity:.4;cursor:default}
+  .rp-jobs{display:grid;gap:4px}
+  .rp-jobs button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;color:var(--h-t1)}
+  .rp-jobs button b{font-weight:600;font-size:14px}
+  .rp-jobs button span{font-size:12px;color:var(--h-t2)}
+  .rp-jobs button.on{border-color:rgba(242,194,48,.55);background:#2e2914}
+  .rp-jobs button.on b::after{content:" · en service";color:var(--h-acc);font-weight:500}
+  .rp-f{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:16px;font-size:13px;color:var(--h-t2)}
+  .rp-f b{color:var(--h-t1);font-weight:600;font-variant-numeric:tabular-nums}
+  .rp-f label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  .rp-f input{accent-color:#f2c230;width:16px;height:16px;margin:0}
   /* carte */
   #mapbox{position:absolute;right:16px;top:16px;padding:4px;pointer-events:auto}
   #minimap{display:block;border-radius:8px;cursor:crosshair}
@@ -214,7 +267,7 @@
     #btns{bottom:auto;left:auto;right:156px;top:12px;flex-direction:row;gap:4px}
     #btns button{width:40px;height:40px;padding:0;justify-content:center}
     #btns button span{display:none}
-    #clock{left:12px;top:12px;padding:6px 10px;max-width:calc(100vw - 520px);min-width:120px}
+    #clock{left:12px;top:12px;padding:6px 10px;max-width:calc(100vw - 564px);min-width:120px}
     #clock .t{font-size:16px}
     #toast{top:60px}
     #speedo{left:50%;transform:translateX(-50%);bottom:12px;padding:8px 12px}
@@ -226,6 +279,13 @@
     #wheelPad{left:12px;bottom:12px}
     #gear{left:172px;bottom:12px}
     #pedGas{right:12px;bottom:12px} #pedBrake{right:84px;bottom:12px}
+    #chat{bottom:92px;width:min(380px,calc(100vw - 400px));min-width:240px;padding:6px;gap:4px}
+    #chatLog{max-height:100px}
+    #chatLog p{font-size:13px;padding:4px 8px}
+    #chatForm button{width:34px;height:34px} #chatIn{height:34px;font-size:16px}
+    #ridePanel{right:12px;top:60px;bottom:auto;width:min(360px,calc(100vw - 24px));max-height:calc(100vh - 72px);padding:12px}
+    body.chatting #radar{top:72px}
+    body.chatting #blinkHud{top:64px}
   }
   /* téléphone tenu verticalement : le compteur monte sous l'horloge */
   @media (pointer:coarse) and (max-width:600px){
@@ -241,6 +301,8 @@
     #wheelPad{width:136px;height:136px}
     #gear{left:156px}
     #pedGas{width:56px;height:120px} #pedBrake{right:76px;width:68px;height:92px}
+    #chat{left:12px;right:56px;width:auto;min-width:0;transform:none;bottom:264px}
+    #ridePanel{right:56px;width:calc(100vw - 68px)}
     #blinkL{right:108px;bottom:116px} #blinkR{right:56px;bottom:116px} #hornKey{right:12px;bottom:148px}
   }
 
@@ -342,6 +404,8 @@
     <span><kbd>,</kbd><kbd>.</kbd></span><span>clignotants</span>
     <span><kbd>H</kbd></span><span>klaxon</span>
     <span><kbd>C</kbd></span><span>caméra</span>
+    <span><kbd>P</kbd></span><span>passagers</span>
+    <span><kbd>Entrée</kbd></span><span>parler aux passagers</span>
     <span><kbd>L</kbd></span><span>phares</span>
     <span><kbd>T</kbd></span><span>retour sur la route</span>
     <span><kbd>Échap</kbd></span><span>menu</span>
@@ -410,6 +474,6 @@
 <div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div><div id="ovbar" hidden><i></i></div></div>
 
 <script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
-<script type="module" src="./js/main.js?v=25"></script>
+<script type="module" src="./js/main.js?v=26"></script>
 </body>
 </html>

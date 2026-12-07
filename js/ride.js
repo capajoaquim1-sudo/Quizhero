@@ -1,0 +1,739 @@
+// Passagers : la famille qu'on invite, les clients du taxi, la ligne de bus, et la conversation à la voix ou par écrit
+import * as THREE from 'three';
+import { $, state, player, scene, toast, isTouch } from './core.js?v=26';
+import { tiles, roadNet, insideAnyBuilding } from './world.js?v=26';
+import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=26';
+import { drawMeter, drawBusScreen } from './interior.js?v=26';
+
+let H = {};
+const R = {pax:[], walkers:[], waiting:[], mode:null, job:null, trip:null, offer:null, riddle:null, bus:null,
+  family:new Set(), want:new Set(), leave:new Set(), log:[], voiceOn:true, t:0, nextChat:25, cool:{}, seen:new Set(), money:0, userName:null, music:null};
+try { R.money = +localStorage.getItem('pt_money') || 0; R.voiceOn = localStorage.getItem('pt_voice') !== '0'; } catch {}
+const saveMoney = () => { try { localStorage.setItem('pt_money', R.money.toFixed(2)); } catch {} };
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’`]/g, "'").replace(/\s+/g, ' ').trim();
+const cool = (k, s) => { if ((R.cool[k] || 0) > R.t) return false; R.cool[k] = R.t + s; return true; };
+
+/* ---------------- les personnages ---------------- */
+const FAMILY = [
+  {id:'maman', name:'Maman', kind:'adult', female:true, you:'mon cœur', voice:{pitch:1.15, rate:1}, look:{female:true, hair:'#5a3a22', hairStyle:'long', shirt:'#c2456b', pants:'#2d3e66'}},
+  {id:'papa', name:'Papa', kind:'adult', you:'mon grand', voice:{pitch:.85, rate:1}, look:{hair:'#2a1b12', shirt:'#2f6f9e', pants:'#3a3a3a', beard:true}},
+  {id:'mamie', name:'Mamie', kind:'old', female:true, you:'mon trésor', voice:{pitch:1.05, rate:.88}, look:{female:true, old:true, hair:'#d9d9d9', hairStyle:'bun', shirt:'#7b5ea7', pants:'#6b5a45', glasses:true, longSleeves:true}},
+  {id:'papi', name:'Papi', kind:'old', you:'mon petit', voice:{pitch:.75, rate:.86}, look:{old:true, hair:'#bfbfbf', hairStyle:'bald', shirt:'#d8d4cc', pants:'#40546e', glasses:true, hat:'#6b5a45', longSleeves:true}},
+  {id:'frere', name:'Grand frère', kind:'teen', you:'frérot', voice:{pitch:1.05, rate:1.1}, look:{teen:true, hair:'#3b2416', shirt:'#3fae6a', pants:'#262626'}},
+  {id:'soeur', name:'Grande sœur', kind:'teen', female:true, you:'toi', voice:{pitch:1.3, rate:1.08}, look:{teen:true, female:true, hair:'#8a5a2b', hairStyle:'long', shirt:'#e0a21b', pants:'#40546e'}},
+  {id:'petit', name:'Petit frère', kind:'kid', you:'toi', voice:{pitch:1.7, rate:1.1}, look:{kid:true, hair:'#c9a15b', shirt:'#e2763b', pants:'#2d3e66'}},
+  {id:'petite', name:'Petite sœur', kind:'kid', female:true, you:'toi', voice:{pitch:1.8, rate:1.1}, look:{kid:true, female:true, hair:'#5a3a22', hairStyle:'pigtails', shirt:'#c2456b', dress:true}},
+  {id:'copain', name:'Ton copain', kind:'kid', you:'mon pote', voice:{pitch:1.6, rate:1.12}, look:{kid:true, hair:'#1a1a1a', hairStyle:'curly', skin:'#8d5a3b', shirt:'#1f8a8a', pants:'#262626'}},
+  {id:'chien', name:'Le chien', kind:'dog', dog:true, voice:{pitch:1.5, rate:1.2}},
+];
+const CLIENTS = [
+  {type:'presse', names:['Monsieur Martin', 'Madame Leroy', 'Monsieur Keller', 'Madame Moreau'], hello:'Bonjour ! Vite, je suis en retard pour une réunion !', rate:1.2, look:{shirt:'#24282e', pants:'#1f2329', longSleeves:true}},
+  {type:'touriste', names:['John', 'Emma', 'Hiro', 'Lucia', 'Olga'], hello:'Hello ! Bonjour ! Je visite la ville, c’est magnifique !', rate:.95, look:{hat:'#d8d4cc'}},
+  {type:'mamie', names:['Madame Dubois', 'Madame Rossi', 'Madame Favre'], hello:'Bonjour mon petit. Pas trop vite, s’il te plaît, j’ai mes œufs dans le panier.', rate:.85, look:{female:true, old:true, hairStyle:'bun', hair:'#d9d9d9', glasses:true, longSleeves:true}, old:true},
+  {type:'bavard', names:['Léa', 'Hugo', 'Sofia', 'Noah', 'Inès', 'Malik'], hello:'Salut chauffeur ! Quelle belle journée, hein ?', rate:1.1},
+];
+const STARS = [
+  {type:'star', name:'Une chanteuse célèbre', female:true, hello:'Bonsoir ! Ce soir je chante devant dix mille personnes !', look:{female:true, hairStyle:'long', hair:'#c9a15b', shirt:'#b5332e', dress:true, glasses:true}},
+  {type:'star', name:'Un footballeur', hello:'Salut ! On a gagné le match, on fait la fête !', look:{shirt:'#f2f0ea', pants:'#1f2329', hair:'#1a1a1a', skin:'#5e3b26'}},
+  {type:'star', name:'Une princesse', female:true, hello:'Bonsoir chauffeur. Quel joli carrosse !', look:{female:true, hairStyle:'bun', hair:'#e8c27a', shirt:'#e9b8d0', dress:true}},
+];
+const RADIO = {name:'Centrale', voice:{pitch:.95, rate:1.05}, kind:'radio'};
+const ANNONCE = {name:'Annonce', female:true, voice:{pitch:1.05, rate:.95}, kind:'radio'};
+function clientPersona(){
+  const sp = state.vehicle;
+  if (sp.id === 'limo' && Math.random() < .75){ const s = pick(STARS); return {...s, kind:'client', voice:{pitch:s.female ? 1.2 : .9, rate:1.05}, vip:true}; }
+  const c = pick(CLIENTS), look = {...randomLook(), ...(c.look || {})};
+  if (c.type !== 'mamie') look.kid = false, look.old = look.old && Math.random() < .5;
+  const female = !!look.female, name = pick(c.names.filter(n => !/Monsieur|Madame/.test(n) || (/Madame/.test(n) === female))) || pick(c.names);
+  return {kind:'client', type:c.type, name, female, look, hello:c.hello, voice:{pitch:(female ? 1.18 : .9)*(c.old ? .95 : 1), rate:c.rate}};
+}
+const figure = per => per.dog ? makeDog('#b07a3e') : makePerson(per.look);
+
+/* ---------------- voix (synthèse vocale) et micro (reconnaissance) ---------------- */
+let voices = [];
+function loadVoices(){ try { voices = speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)); } catch { voices = []; } }
+if (window.speechSynthesis){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function voiceFor(per){
+  if (!voices.length) return null;
+  const fem = voices.find(v => /am[ée]lie|audrey|aur[ée]lie|marie|virginie|julie|hortense|denise|c[ée]line|l[ée]a|google fran/i.test(v.name));
+  const mal = voices.find(v => /thomas|daniel|nicolas|paul|henri|claude|jacques|mathieu/i.test(v.name));
+  return (per.female ? fem : mal) || voices.find(v => /fr-FR/i.test(v.lang)) || voices[0];
+}
+function speak(text, per){
+  if (!R.voiceOn || !window.speechSynthesis || state.muted) return;
+  const clean = text.replace(/[\p{Extended_Pictographic}♪«»]/gu, '').replace(/\(.*?\)/g, '').trim(); if (!clean) return;
+  try {
+    if (speechSynthesis.pending && R.queue > 2) speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(clean); u.lang = 'fr-FR'; const v = voiceFor(per); if (v) u.voice = v;
+    u.pitch = per.voice?.pitch ?? 1; u.rate = per.voice?.rate ?? 1; u.volume = 1;
+    R.queue = (R.queue || 0) + 1; u.onend = u.onerror = () => R.queue = Math.max(0, R.queue - 1);
+    speechSynthesis.speak(u);
+  } catch {}
+}
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+function listen(){
+  if (!SR){ toast('Ton navigateur ne sait pas écouter le micro : écris ta réponse'); return; }
+  if (rec){ rec.stop(); return; }
+  try { speechSynthesis?.cancel(); } catch {}
+  rec = new SR(); rec.lang = 'fr-FR'; rec.interimResults = true; rec.maxAlternatives = 1;
+  const inp = $('#chatIn'); let final = '';
+  rec.onresult = e => { let t = ''; for (const r of e.results){ t += r[0].transcript; if (r.isFinal) final = t; } inp.value = t; };
+  rec.onerror = e => { if (e.error === 'not-allowed') toast('Autorise le micro pour parler à tes passagers'); };
+  rec.onend = () => { $('#chatMic').classList.remove('on'); rec = null; const t = (final || inp.value).trim(); if (t){ inp.value = ''; playerSays(t); } };
+  $('#chatMic').classList.add('on'); rec.start();
+}
+
+/* ---------------- discussion ---------------- */
+function logMsg(who, text, cls){ R.log.push({who, text, cls, t:R.t}); if (R.log.length > 40) R.log.shift(); renderChat(); }
+function say(per, text){
+  if (!text) return;
+  logMsg(per.name, text, per.kind === 'radio' ? 'sys' : '');
+  speak(text, per); R.lastSpeaker = per;
+  const pp = R.pax.find(q => q.per === per) || R.waiting.find(q => q.per === per);
+  if (pp){ pp.p.talk = Math.min(5, 1 + text.length*.05); if (!pp.p.dog && pp.seat) pp.p.lookAt = Math.max(-.8, Math.min(.8, Math.atan2(pp.seat.dx ?? 0, 1))); }
+  R.nextChat = Math.max(R.nextChat, 12);
+}
+const sys = text => logMsg('', text, 'sys');
+function playerSays(text){
+  logMsg(R.userName || 'Toi', text, 'me');
+  const t = norm(text), talkers = R.pax.filter(q => !q.walking);
+  if (!talkers.length){
+    if (R.mode === 'taxi' || R.mode === 'bus') setTimeout(() => say(RADIO, pick(['Bien reçu, chauffeur !', 'Message reçu. Bonne route !', 'Ici la centrale : on t’écoute, continue comme ça !'])), 700);
+    else setTimeout(() => sys('Il n’y a personne avec toi. Ouvre Passagers pour inviter ta famille ou prendre des clients.'), 300);
+    return;
+  }
+  // à qui parle-t-on ? par son nom, sinon à celui qui a parlé en dernier
+  let to = talkers.find(q => { const n = norm(q.per.name).replace(/^(le|la|ton|ta|monsieur|madame|une|un) /, ''); return n.length > 2 && t.includes(n.split(' ')[0]); });
+  const people = talkers.filter(q => !q.p.dog);
+  if (!to) to = people.find(q => q.per === R.lastSpeaker) || (people.length ? pick(people) : pick(talkers));
+  // « Bonjour Maman, tu me racontes une blague ? » : on dit bonjour puis on répond au reste
+  const gr = /^(salut|bonjour|coucou|hello|hey|bonsoir|yo)\b[ ,!]*/;
+  let rest = t, hi = '';
+  if (gr.test(t)){ rest = t.replace(gr, '').replace(/^[^,?!.]{1,22}[,!.]\s*/, '').trim(); if (rest.length > 3 && !to.p.dog) hi = pick(['Coucou ! ', 'Bonjour ! ', 'Salut ! ']); else rest = t; }
+  setTimeout(() => say(to.per, hi + answer(to.per, rest === t ? text : rest, rest)), 600 + Math.random()*700);
+}
+
+const JOKES = [
+  'Pourquoi les poissons n’aiment pas jouer au tennis ? Parce qu’ils ont peur du filet !',
+  'Qu’est-ce qui est jaune et qui attend ? Jonathan !',
+  'Quel est le comble pour un chauffeur de taxi ? Se faire conduire au bout de la rue !',
+  'Que dit une voiture quand elle a froid ? Brrr, j’ai le moteur qui grelotte !',
+  'Monsieur et Madame Tine ont un fils. Comment s’appelle-t-il ? Clément Tine !',
+  'Quel est l’animal le plus heureux ? Le hibou, parce que sa femme est chouette !',
+  'Pourquoi le livre de maths est triste ? Parce qu’il a trop de problèmes !',
+  'Que fait une fraise sur un cheval ? Tagada, tagada !',
+];
+const RIDDLES = [
+  {q:'Devinette : je roule mais je n’ai pas de pieds, j’ai quatre roues et un volant. Qui suis-je ?', a:['voiture', 'auto', 'taxi', 'bus'], ans:'une voiture'},
+  {q:'Devinette : je suis rouge, orange ou vert, et je dis aux voitures quand s’arrêter. Qui suis-je ?', a:['feu'], ans:'un feu tricolore'},
+  {q:'Devinette : j’ai des aiguilles mais je ne pique jamais. Qui suis-je ?', a:['montre', 'horloge', 'pendule', 'reveil'], ans:'une horloge'},
+  {q:'Devinette : qu’est-ce qui a des dents mais ne mange jamais ?', a:['peigne', 'scie', 'fourchette', 'rateau'], ans:'un peigne'},
+  {q:'Devinette : plus je sèche, plus je suis mouillée. Qui suis-je ?', a:['serviette'], ans:'une serviette'},
+  {q:'Devinette : je monte et je descends sans jamais bouger. Qui suis-je ?', a:['escalier'], ans:'un escalier'},
+];
+function distTxt(d){ return d < 1000 ? Math.round(d/10)*10 + ' m' : (d/1000).toFixed(1).replace('.', ',') + ' km'; }
+function destOf(){ return R.job?.stage === 'ride' ? R.job.dest : R.trip?.dest || null; }
+function nearPoi(maxD, filter = () => true){
+  let best = null, bd = maxD;
+  for (const t of tiles.values()){ if (!t.data) continue; for (const p of t.data.pois){ if (!p.name || !filter(p)) continue; const d = Math.hypot(p.x - player.x, p.z - player.z); if (d < bd){ bd = d; best = p; } } }
+  return best;
+}
+const FOOD = /[🍦🍕🍔☕🥐🍰🍽🥖🍟🍩]/u;
+function findPlace(words){
+  const w = norm(words).replace(/^(la|le|les|l'|au|aux|a la|a l')\s*/, '');
+  if (w.length < 3) return null;
+  let best = null, bd = 1e9;
+  for (const t of tiles.values()){ if (!t.data) continue; for (const p of t.data.pois){ if (!p.name || !norm(p.name).includes(w)) continue; const d = Math.hypot(p.x - player.x, p.z - player.z); if (d < bd){ bd = d; best = p; } } }
+  if (!best) for (const rd of roadNet.roads){ if (rd.name && norm(rd.name).includes(w)){ const p = rd.pts, k = (p.length >> 2) << 1; return {name:rd.name, x:p[k], z:p[k + 1]}; } }
+  return best;
+}
+function setTrip(p, who){
+  const lane = H.nearestRoad(p.x, p.z, 80) || {x:p.x, z:p.z};
+  R.trip = {dest:{x:lane.x, z:lane.z, name:p.name}, who}; R.offer = null; refreshPanel();
+}
+const YES = /\b(oui|ouais|ok|okay|d'?accord|vas[- ]?y|allez|yes|bien sur|carrement|go|volontiers|avec plaisir|pourquoi pas)\b/;
+const NO = /\b(non|nan|pas envie|plus tard|une autre fois|no)\b/;
+
+function answer(per, raw, t){
+  const k = per.kind, fam = !!FAMILY.find(f => f.id === per.id), kid = k === 'kid', old = k === 'old' || per.type === 'mamie', you = per.you || 'chauffeur';
+  const nm = R.userName ? ' ' + R.userName : '';
+  if (per.dog) return pick(['Ouaf ouaf !', 'Wouf ! (il remue la queue)', 'Ouaf ! (il te lèche la main)', 'Wouf wouf !']);
+  // réponses aux questions en attente
+  if (R.riddle && R.riddle.who === per){
+    const r = R.riddle; R.riddle = null;
+    return r.a.some(a => t.includes(a)) ? pick(['Bravo ! C’est exactement ça !', 'Oui ! Tu es trop fort !', 'Gagné ! Tu as trouvé !']) : `Non… c’était ${r.ans} ! On en refait une ?`;
+  }
+  if (R.offer && (R.offer.who === per || YES.test(t) || NO.test(t))){
+    if (YES.test(t)){ const p = R.offer.place; setTrip(p, per); return `Super ! Direction ${p.name}. Je te montre le chemin sur l’écran !`; }
+    if (NO.test(t)){ R.offer = null; return 'D’accord, une autre fois !'; }
+  }
+  let m;
+  if ((m = t.match(/(?:je m'appelle|mon nom c'est|mon prenom c'est|moi c'est)\s+([a-z\- ]{2,20})/))){
+    const n = m[1].trim().split(' ')[0]; R.userName = n.charAt(0).toUpperCase() + n.slice(1);
+    return fam ? `Je sais bien que tu t’appelles ${R.userName}, voyons ! Hihi.` : `Enchanté, ${R.userName} ! C’est un très joli prénom.`;
+  }
+  if ((m = t.match(/j'ai (\d{1,2}) ans/))) return `${m[1]} ans ? Et tu conduis déjà si bien !`;
+  if (/(ou (on|tu) va|ou vas|destination|on va ou|ou tu veux aller|c'est ou)/.test(t)){
+    const d = destOf(); if (d) return `On va à ${d.name}. Encore ${distTxt(Math.hypot(d.x - player.x, d.z - player.z))} !`;
+    if (fam){ const p = nearPoi(900, q => q.prio >= 1 && !R.seen.has(q.name)); if (p){ R.offer = {place:p, who:per}; return `Je ne sais pas… Et si on allait à ${p.name} ?`; } return 'Où tu veux ! C’est toi le chauffeur.'; }
+    return 'Je te laisse choisir la route, tu connais la ville mieux que moi.';
+  }
+  if (/(on arrive|c'est loin|combien de temps|bientot|encore loin)/.test(t)){ const d = destOf(); return d ? `Encore ${distTxt(Math.hypot(d.x - player.x, d.z - player.z))}, presque !` : 'On n’est pas pressés, profitons de la balade !'; }
+  if ((m = t.match(/(?:on va|allons|emmene[- ]moi|emmene[- ]nous|direction|je veux aller|on peut aller)\s+(?:a |au |aux |a la |chez |vers |voir )?(.{3,40})/)) && !R.job){
+    const p = findPlace(m[1]);
+    if (p){ setTrip(p, per); return pick([`D’accord, direction ${p.name} !`, `Bonne idée ! On va à ${p.name}, c’est à ${distTxt(Math.hypot(p.x - player.x, p.z - player.z))}.`]); }
+    return 'Je ne connais pas cet endroit… Regarde les noms des lieux sur la carte !';
+  }
+  if (/\b(arrete|stop|je descends|fais[- ]moi descendre|depose)\b/.test(t)){
+    if (per.kind === 'client' && R.job){ R.job.dropHere = true; return 'Ici ? D’accord, arrête-toi et je descends.'; }
+    if (fam){ R.leave.add(per.id); return 'D’accord, arrête-toi et je descends. À plus tard !'; }
+    return 'D’accord, je descendrai au prochain arrêt.';
+  }
+  if (/\b(salut|bonjour|coucou|hello|hey|bonsoir|yo|hola)\b/.test(t)) return fam ? pick([`Coucou ${you} !`, 'Salut ! Ça me fait plaisir de faire un tour avec toi.', 'Coucou ! On va où aujourd’hui ?']) : pick([`Bonjour${nm} !`, 'Bonjour chauffeur ! Merci de m’avoir pris.', 'Salut ! Ça roule ?']);
+  if (/(ca va|comment vas|comment tu vas|tu vas bien|la forme|bien ou quoi)/.test(t) && /\?|ca va\b|tu vas/.test(t)) return old ? 'Très bien, merci. Un peu fatiguée, mais si contente d’être avec toi !' : pick(['Très bien, merci ! Et toi ?', 'Super bien, surtout en voiture avec toi !', 'Ça va, ça va ! J’adore cette balade.']);
+  if (/^(bien|tres bien|super|ca va|oui ca va|genial|cool|trop bien|nickel|parfait)\b/.test(t)) return pick(['Tant mieux !', 'Génial !', 'Super, alors on continue la balade !']);
+  if (/(comment tu t'appelles|ton nom|tu t'appelles comment|qui es[- ]tu|t'es qui|c'est quoi ton nom)/.test(t)) return fam ? `Mais enfin, c’est moi, ${per.name} ! Tu me reconnais ?` : `Je m’appelle ${per.name}. Et toi, comment tu t’appelles ?`;
+  if (/(quel age|ton age|t'as quel|tu as quel age)/.test(t)) return kid ? 'J’ai six ans et demi ! Et toi ?' : k === 'teen' ? 'J’ai quatorze ans. Bientôt le permis !' : old ? 'Soixante-dix-huit ans, mais je me sens toute jeune !' : 'Ça ne se demande pas, voyons ! Hihi.';
+  if (/(plus vite|accelere|fonce|turbo|a fond)/.test(t)) return old ? 'Oh non, pas trop vite s’il te plaît, mon cœur fait des bonds !' : per.type === 'presse' ? 'Oui, dépêche-toi ! Mais respecte les limitations quand même.' : kid || k === 'teen' ? 'Ouiii, plus vite ! Mais attention à la limitation de vitesse !' : 'Pas trop vite quand même, la sécurité d’abord !';
+  if (/(doucement|lentement|ralenti|moins vite)/.test(t)) return 'Merci, c’est beaucoup plus agréable comme ça.';
+  if (/(musique|chanson|chante|radio)/.test(t)){
+    R.music = pick(['Radio Balade', 'Radio Soleil', 'Radio Ville']);
+    return kid ? '♪ Une souris verte, qui courait dans l’herbe… ♪ À toi de chanter !' : k === 'teen' ? 'Je mets la radio ! ♪ Boum boum boum ♪' : old ? '♪ Douce France, cher pays de mon enfance… ♪ Ah, ça me rappelle des souvenirs !' : '♪ La la la, on roule, on roule ! ♪ Je mets la radio.';
+  }
+  if (/(blague|drole|rigol|marrant|fais[- ]moi rire)/.test(t)) return pick(JOKES);
+  if (/(devinette|jeu|jouer|enigme|on joue)/.test(t)){ const r = pick(RIDDLES); R.riddle = {...r, who:per}; return r.q; }
+  if (/(cocktail|boire|soif|jus|champagne|un verre|limonade|tchin)/.test(t)){
+    if (state.vehicle.id === 'limo'){ H.sfx?.tone(2600, .08, .08); setTimeout(() => H.sfx?.tone(3100, .1, .07), 120); return pick(['Avec plaisir ! Un cocktail à la fraise, sans alcool bien sûr.', 'Un jus d’orange avec une petite ombrelle, s’il te plaît !', 'Tchin tchin ! À ta santé, chauffeur !']); }
+    return 'Il n’y a pas de bar dans ce véhicule… Il faudrait la limousine !';
+  }
+  if (/(meteo|temps qu'il fait|quel temps|il pleut|soleil|neige|froid|chaud)/.test(t)){ const w = H.weather?.() || ''; return w ? `Aujourd’hui : ${w.toLowerCase()}.` + (/pluie|averse|orage/i.test(w) ? ' Heureusement, on est au sec !' : '') : 'Il fait plutôt beau, non ?'; }
+  if (/(quelle heure|l'heure)/.test(t)){ const c = H.cityTime?.(); return c ? `Il est ${c.h} heures ${String(c.m).padStart(2, '0')}.` : 'Je n’ai pas de montre !'; }
+  if (/(on est ou|ou on est|ou sommes|c'est quoi ici|quelle ville|quelle rue)/.test(t)){
+    const city = state.place?.name?.split(' – ')[0] || 'en ville', st = state.road?.name, p = nearPoi(150, q => q.prio >= 1);
+    return `On est à ${city}${st ? ', ' + st : ''}.` + (p ? ` Juste là, il y a ${p.name}.` : '');
+  }
+  if (/merci/.test(t)) return pick(['De rien !', 'Avec plaisir !', `Mais de rien, ${you} !`]);
+  if (/(je t'aime|t'es (gentil|sympa|cool|trop bien)|tu es (gentil|sympa|cool|genial))/.test(t)) return fam ? pick(['Moi aussi je t’aime très fort !', 'Oh, c’est trop mignon ! Moi aussi.']) : 'Merci, toi aussi tu es très sympa !';
+  if (/(chien|chat|animal|animaux|cheval|lapin)/.test(t)) return kid ? 'Moi je voudrais un petit chat. Ou un dinosaure !' : 'J’adore les animaux ! Mon préféré, c’est le chien.';
+  if (/(ecole|maitresse|maitre|classe|devoirs|recre)/.test(t)) return kid ? 'L’école c’est bien, surtout la récré !' : fam ? 'Au fait, tu as fini tes devoirs ?' : 'Ah, l’école ! Ce sont de bons souvenirs.';
+  if (/(faim|manger|pizza|glace|frites|gateau|bonbon|gouter|croissant)/.test(t)){
+    const p = nearPoi(800, q => FOOD.test(q.icon || ''));
+    if (p && !R.job){ R.offer = {place:p, who:per}; return `Moi aussi j’ai un petit creux ! Il y a ${p.name} pas loin, on y va ?`; }
+    return 'Miam ! Moi aussi j’ai un petit creux.';
+  }
+  if (/(couleur prefere|ta couleur)/.test(t)) return kid ? 'Le rose ! Non, le bleu ! Non, les deux !' : 'Le bleu, comme le ciel.';
+  if (/(je conduis bien|bon chauffeur|je suis fort|je conduis comment)/.test(t)) return 'Tu es le meilleur chauffeur de la ville !';
+  if (/(au revoir|bye|a plus|ciao|a bientot|bonne nuit)/.test(t)) return pick(['Au revoir ! À bientôt !', 'Salut, à la prochaine !']);
+  if (/(pourquoi|comment|c'est quoi|qu'est[- ]ce|est[- ]ce que|\?)/.test(t)) return pick(['Bonne question ! Je ne sais pas trop… Et toi, tu en penses quoi ?', 'Hmm… je réfléchis… Aucune idée !', fam ? 'Ça, il faudrait demander à Papi, il sait tout !' : 'Ça, je ne sais pas. Mais toi tu as l’air de savoir !']);
+  if (YES.test(t)) return pick(['D’accord !', 'Super !', 'Génial !']);
+  if (NO.test(t)) return pick(['Ah bon ? D’accord.', 'Tant pis !', 'Comme tu veux !']);
+  const short = raw.length > 30 ? raw.slice(0, 28) + '…' : raw;
+  return pick(['Ah oui ? Raconte-moi !', 'C’est vrai ? Trop bien !', 'Ha ha, tu es drôle !', `« ${short} » ? J’aime bien !`, 'D’accord ! Et après ?']);
+}
+// petites phrases spontanées pendant le trajet
+function chatter(){
+  const talkers = R.pax.filter(q => !q.walking); if (!talkers.length) return;
+  const pp = pick(talkers), per = pp.per, k = per.kind, fam = !!FAMILY.find(f => f.id === per.id);
+  if (per.dog) return say(per, pick(['Ouaf !', 'Wouf wouf ! (il regarde par la fenêtre)']));
+  const p = nearPoi(90, q => q.prio >= 2 && !R.seen.has(q.name));
+  if (p && Math.random() < .7){ R.seen.add(p.name); return say(per, pick([`Regarde ! C’est ${p.name} !`, `Oh, ${p.name} ! Je connais.`, `Tu as vu ${p.name}, là ?`])); }
+  if (fam && !R.trip && !R.offer && !R.job && Math.random() < .35){ const q = nearPoi(1000, q => q.prio >= 1 && Math.hypot(q.x - player.x, q.z - player.z) > 150 && !R.seen.has(q.name)); if (q){ R.offer = {place:q, who:per}; return say(per, `Et si on allait à ${q.name} ? Dis oui !`); } }
+  const lines = [];
+  if (state.night > .5) lines.push('C’est beau, la ville la nuit, avec toutes les lumières.');
+  if (/pluie|averse|orage/i.test(H.weather?.() || '')) lines.push('Il pleut ! Heureusement qu’on est au sec.');
+  if (per.kind === 'client'){
+    if (per.type === 'presse') lines.push('On arrive bientôt ? Je suis vraiment en retard !', 'Je vais rater ma réunion…');
+    if (per.type === 'touriste') lines.push('Wonderful ! Cette ville est magnifique !', 'Je prends une photo. Clic !');
+    if (per.type === 'mamie') lines.push('Tu conduis prudemment, c’est bien, mon petit.', 'Mes petits-enfants ont ton âge, tu sais.');
+    if (per.type === 'bavard') lines.push('Tu fais ce métier depuis longtemps ?', 'J’adore discuter avec les chauffeurs !');
+    if (per.vip) lines.push('Ce cocktail est délicieux !', 'Tu veux un autographe ?', 'Mets la musique plus fort !');
+  } else if (per.kind === 'bus'){
+    lines.push('Excusez-moi, ce bus va bien au centre-ville ?', 'Il y a du monde aujourd’hui !', 'Le chauffeur conduit bien.');
+  } else if (k === 'kid') lines.push('On est bientôt arrivés ?', 'Tu me racontes une blague ?', 'J’ai faim !', 'Regarde, un chien !', 'Plus vite, plus vite ! Hihi.');
+  else if (k === 'teen') lines.push('Tu peux mettre de la musique ?', 'Elle est trop belle cette voiture.', 'Je peux conduire après ? Non ? Dommage.');
+  else if (k === 'old') lines.push('De mon temps, il n’y avait pas autant de voitures !', 'Tu conduis aussi bien que ton grand-père.', 'Quelle jolie balade, merci mon trésor.');
+  else lines.push('Tu conduis vraiment bien, bravo !', 'N’oublie pas les clignotants dans les virages.', 'Quelle belle journée pour une balade !');
+  say(per, pick(lines));
+}
+
+/* ---------------- sièges, marche, montée et descente ---------------- */
+const veh = () => player.veh;
+const curbSide = () => state.driveLeft ? 1 : -1;      // en local, x > 0 = côté gauche du véhicule
+function toWorld(lx, lz, ref = player){ const c = Math.cos(ref.h), s = Math.sin(ref.h); return {x:ref.x + lx*c + lz*s, z:ref.z - lx*s + lz*c}; }
+function seats(){ return veh()?.seats || []; }
+function freeSeat(pref){
+  const taken = new Set(R.pax.map(q => q.seat)), list = seats().filter(s => !taken.has(s));
+  if (!list.length) return null;
+  if (pref === 'front') return list.find(s => s.front) || list[0];
+  if (pref === 'rear') return list.find(s => !s.front) || list[0];
+  if (pref === 'random') return pick(list);
+  return list[0];
+}
+function wagonRef(s){ const w = veh().wagons[s.wagon]; return {x:(w.F.x + w.R.x)/2, z:(w.F.z + w.R.z)/2, h:Math.atan2(w.F.x - w.R.x, w.F.z - w.R.z)}; }
+function doorFor(s, exit){
+  const sp = state.vehicle, W = sp.wid;
+  if (s.wagon != null) return toWorld(curbSide()*1.6, s.z, wagonRef(s));
+  if (sp.id === 'bus') return toWorld(curbSide()*(W/2 + .6), exit ? 0 : sp.len/2 - 1.05);
+  const sx = s.moto || !s.x ? curbSide() : Math.sign(s.x);
+  return toWorld(sx*(W/2 + .55), s.z);
+}
+function seatIn(pp){
+  const s = pp.seat, par = s.wagon != null ? veh().wagons[s.wagon]?.g : veh().root; if (!par) return;
+  par.add(pp.p.root);
+  if (pp.p.dog) sitDog(pp.p, s.x, s.y, s.z, s.rot); else sit(pp.p, s.x, s.y, s.z, s.rot);
+  const ck = veh().cockpit; s.dx = ck ? ck.eye.x - s.x : 0;
+  pp.p.lookAt = 0;
+}
+function walk(p, from, to, opt = {}){
+  if (from){ p.root.position.set(from.x, player.y, from.z); scene.add(p.root); }
+  if (!p.dog) stand(p);
+  const w = {p, to, speed:opt.speed || 1.45, wait:opt.wait || 0, dyn:opt.dyn, done:opt.done}; R.walkers.push(w); return w;
+}
+function board(per, seat, from, onSeat, wait = 0){
+  const p = figure(per), pp = {per, p, seat, walking:true}; R.pax.push(pp);
+  const w = walk(p, from, doorFor(seat), {wait, dyn:() => doorFor(seat), done(){ scene.remove(p.root); pp.walking = false; seatIn(pp); H.sfx?.thud(.3); onSeat?.(pp); renderStatus(); }});
+  pp.walker = w; return pp;
+}
+function alight(pp, after){
+  const i = R.pax.indexOf(pp); if (i >= 0) R.pax.splice(i, 1);
+  const s = pp.seat, d = doorFor(s, true), ref = player, c = curbSide(), out = toWorld(c*(state.vehicle.wid/2 + 4.5), s.z + 1.5 + Math.random()*2);
+  pp.p.root.parent?.remove(pp.p.root);
+  if (!pp.p.dog) stand(pp.p);
+  pp.p.root.rotation.set(0, 0, 0);
+  H.sfx?.thud(.3);
+  walk(pp.p, d, out, {wait:.2, done(){ scene.remove(pp.p.root); after?.(); }});
+}
+function clearPeople(keepFamily){
+  for (const w of R.walkers) scene.remove(w.p.root); R.walkers = [];
+  for (const q of R.waiting) scene.remove(q.p.root); R.waiting = [];
+  const fam = R.pax.filter(q => FAMILY.find(f => f.id === q.per.id));
+  for (const q of R.pax) q.p.root.parent?.remove(q.p.root);
+  R.pax = [];
+  // la famille suit dans le nouveau véhicule ; ceux qui n'ont pas de place attendent et remonteront plus tard
+  if (keepFamily) for (const q of fam){ const s = freeSeat(q.per.kind === 'adult' || q.per.kind === 'old' ? 'front' : 'rear'); if (!s){ R.want.add(q.per.id); continue; } const pp = {per:q.per, p:figure(q.per), seat:s}; R.pax.push(pp); seatIn(pp); }
+  if (keepFamily && R.want.size && !seats().length) toast('Pas de place passager dans ce véhicule : ta famille t’attend');
+}
+
+/* ---------------- la famille ---------------- */
+function toggleFamily(id){
+  const per = FAMILY.find(f => f.id === id);
+  if (R.family.has(id)){
+    R.family.delete(id); R.want.delete(id);
+    const pp = R.pax.find(q => q.per === per);
+    if (pp){ if (pp.walking){ R.walkers = R.walkers.filter(w => w !== pp.walker); scene.remove(pp.p.root); R.pax.splice(R.pax.indexOf(pp), 1); } else if (Math.abs(player.v) < .8){ say(per, pick(['Au revoir ! Merci pour la balade !', 'À plus tard !', per.dog ? 'Ouaf !' : 'Bisous, à tout à l’heure !'])); alight(pp); } else { R.leave.add(id); say(per, 'D’accord, arrête-toi et je descends.'); } }
+  } else {
+    const taken = R.pax.length + [...R.want].filter(i => i !== id).length;
+    if (taken >= seats().length){ toast(seats().length ? 'Il n’y a plus de place dans ce véhicule' : 'Pas de place pour des passagers dans ce véhicule'); return; }
+    R.family.add(id); R.want.add(id);
+    if (Math.abs(player.v) > .8) toast(`Arrête-toi pour que ${per.name.toLowerCase().startsWith('le ') ? per.name.toLowerCase() : per.name} puisse monter`);
+  }
+  refreshPanel();
+}
+function processFamily(){
+  if (Math.abs(player.v) > .8) return;
+  let k = 0;
+  for (const id of [...R.want]){
+    const per = FAMILY.find(f => f.id === id), adult = per.kind === 'adult' || per.kind === 'old', seat = freeSeat(adult ? 'front' : 'rear');
+    if (!seat) continue;
+    R.want.delete(id);
+    const d = doorFor(seat), c = curbSide(), from = toWorld(c*(state.vehicle.wid/2 + 6), seat.z - 3 - k*1.2);
+    if (insideAnyBuilding(from.x, from.z)) Object.assign(from, toWorld(c*(state.vehicle.wid/2 + 2.5), seat.z - 5 - k));
+    board(per, seat, from, () => say(per, pick(per.dog ? ['Ouaf ouaf ! (il saute sur le siège)'] : [`Coucou ${per.you} ! Je monte !`, 'C’est parti pour la balade !', 'Attache bien ta ceinture !', 'Youpi, une balade !'])), k*.9);
+    k++;
+  }
+  for (const id of [...R.leave]){
+    const pp = R.pax.find(q => q.per.id === id && !q.walking); R.leave.delete(id);
+    if (pp){ R.family.delete(id); say(pp.per, 'Merci pour la balade, à plus tard !'); alight(pp); refreshPanel(); }
+  }
+}
+
+/* ---------------- routes : où attendre, où aller ---------------- */
+function roadPoints(minD, maxD){
+  const out = [];
+  for (const rd of roadNet.roads){
+    if (!rd.drive || rd.w < 5 || /motorway|trunk/.test(rd.kind || '')) continue;
+    const p = rd.pts;
+    for (let i = 0; i + 3 < p.length; i += 2){
+      const ex = p[i+2] - p[i], ez = p[i+3] - p[i+1], L = Math.hypot(ex, ez); if (L < 14) continue;
+      const cx = p[i] + ex/2, cz = p[i+1] + ez/2, d = Math.hypot(cx - player.x, cz - player.z);
+      if (d > minD && d < maxD) out.push({rd, cx, cz, ex:ex/L, ez:ez/L, d});
+    }
+  }
+  return out;
+}
+function spotFrom(c){
+  const {rd, cx, cz, ex, ez} = c, s = state.driveLeft ? -1 : 1, rx = -ez*s, rz = ex*s;
+  const o = rd.oneway ? Math.max(0, rd.w/2 - 1.8) : Math.min(rd.w/4, 1.9);
+  let cw = rd.w/2 + 1.3; let curb = {x:cx + rx*cw, z:cz + rz*cw};
+  if (insideAnyBuilding(curb.x, curb.z)){ cw = rd.w/2 + .4; curb = {x:cx + rx*cw, z:cz + rz*cw}; }
+  return {lane:{x:cx + rx*o, z:cz + rz*o}, curb, name:rd.name || null};
+}
+const where = n => !n ? 'pas loin d’ici' : /^(rue|avenue|boulevard|chemin|route|place|quai|allée|impasse|cours|promenade)/i.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : 'à ' + n;
+function pickDest(minD, maxD){
+  const c = [];
+  for (const t of tiles.values()){ if (!t.data) continue; for (const p of t.data.pois){ if (!p.name || p.icon === '🚏') continue; const d = Math.hypot(p.x - player.x, p.z - player.z); if (d > minD && d < maxD) c.push(p); } }
+  for (let k = 0; k < 6 && c.length; k++){ const p = c.splice(Math.floor(Math.random()*c.length), 1)[0], lane = H.nearestRoad(p.x, p.z, 70); if (lane) return {x:lane.x, z:lane.z, name:p.name}; }
+  const r = roadPoints(minD, maxD).filter(q => q.rd.name); if (!r.length) return null;
+  const sp = spotFrom(pick(r)); return {x:sp.lane.x, z:sp.lane.z, name:sp.name};
+}
+
+/* ---------------- taxi ---------------- */
+const cur = () => H.currency?.() || '€';
+const money = v => cur() === '$' || cur() === '£' ? cur() + v.toFixed(2) : v.toFixed(2) + ' ' + cur();
+const TARIF = {base:3.5, km:2.6, min:.6};
+function newJob(){
+  const pool = roadPoints(110, 430); if (!pool.length){ R.jobAt = R.t + 4; return; }
+  const fx = Math.sin(player.h), fz = Math.cos(player.h);
+  const named = pool.filter(c => c.rd.name), list = (named.length ? named : pool).sort(() => Math.random() - .5);
+  const best = list.slice(0, 40).find(c => (c.cx - player.x)*fx + (c.cz - player.z)*fz > 0) || list[0];
+  const sp = spotFrom(best), per = clientPersona(), p = figure(per);
+  p.root.position.set(sp.curb.x, player.y, sp.curb.z); p.root.rotation.y = Math.atan2(sp.lane.x - sp.curb.x, sp.lane.z - sp.curb.z); scene.add(p.root);
+  R.job = {stage:'pickup', per, p, spot:sp, fare:0, dist:0, bumps:0, fast:0};
+  R.waiting.push({per, p, job:true});
+  H.sfx?.noise(.25, 2600, .18);
+  say(RADIO, `${state.vehicle.id === 'limo' ? 'Soirée VIP' : 'Taxi'} : ${per.name} t’attend ${where(sp.name)}, à ${distTxt(best.d)}. Suis le point jaune.`);
+  meter('LIBRE', 'EN ROUTE', '#3ad06a');
+}
+function meter(main, sub, col){ const ck = veh()?.cockpit; if (ck) drawMeter(ck, main, sub, col); }
+function updateTaxi(dt){
+  const j = R.job;
+  if (!j){ if (R.t > (R.jobAt || 0)) newJob(); return; }
+  const v = Math.abs(player.v);
+  if (j.stage === 'pickup'){
+    const d = Math.hypot(j.spot.lane.x - player.x, j.spot.lane.z - player.z);
+    j.p.lookAt = 0; if (d < 70 && j.p.wave <= 0 && cool('wave', 3)) j.p.wave = 2;
+    if (d < 12 && v < .6){
+      const seat = freeSeat(j.per.vip ? 'rear' : 'rear');
+      if (!seat){ if (cool('full', 8)) say(j.per, 'Oh, il n’y a plus de place ! Fais descendre quelqu’un.'); return; }
+      R.waiting = R.waiting.filter(q => q.p !== j.p);
+      const from = {x:j.p.root.position.x, z:j.p.root.position.z}; scene.remove(j.p.root);
+      j.pp = board(j.per, seat, from, () => {
+        j.stage = 'ride'; j.dest = pickDest(350, 1400) || pickDest(150, 2500);
+        if (!j.dest){ say(j.per, 'Fais-moi juste faire un tour du quartier !'); j.dest = {x:player.x + Math.sin(player.h)*400, z:player.z + Math.cos(player.h)*400, name:'le bout de la rue'}; }
+        j.t0 = R.t; j.last = {x:player.x, z:player.z}; j.fare = TARIF.base;
+        say(j.per, `${j.per.hello} Emmène-moi à ${j.dest.name}, s’il te plaît.`);
+      });
+      j.p = j.pp.p; j.stage = 'boarding';
+    }
+  } else if (j.stage === 'boarding'){
+    if (v > 1.6 && j.pp?.walking){
+      R.walkers = R.walkers.filter(w => w !== j.pp.walker); R.pax.splice(R.pax.indexOf(j.pp), 1);
+      j.stage = 'pickup'; R.waiting.push({per:j.per, p:j.p, job:true}); j.p.walk = 0;
+      if (cool('wait', 6)) say(j.per, 'Hé ! Attends-moi !');
+    }
+  } else if (j.stage === 'ride'){
+    j.dist += Math.hypot(player.x - j.last.x, player.z - j.last.z); j.last = {x:player.x, z:player.z};
+    j.fare = TARIF.base + TARIF.km*j.dist/1000 + TARIF.min*(R.t - j.t0)/60;
+    const lim = H.speedLimit?.() || 0; if (lim && v*3.6 > lim + 12) j.fast += dt;
+    if ((j.mt = (j.mt || 0) - dt) < 0){ j.mt = .5; meter(j.fare.toFixed(2), `${cur()}  TARIF 1`, '#ff3b30'); }
+    const d = Math.hypot(j.dest.x - player.x, j.dest.z - player.z);
+    if ((d < 18 || j.dropHere) && v < .6) pay(j, d < 18);
+  }
+}
+function pay(j, arrived){
+  const stars = Math.max(1, Math.min(5, 5 - Math.min(3, j.bumps) - (j.fast > 6 ? 1 : 0) - (arrived ? 0 : 1)));
+  const tip = stars >= 4 ? Math.round(j.fare*(stars === 5 ? .2 : .1)*2)/2 : 0, total = j.fare + tip;
+  R.money += total; saveMoney(); R.done = (R.done || 0) + 1;
+  H.sfx?.tone(1318, .09, .12, 'triangle'); setTimeout(() => H.sfx?.tone(1760, .25, .12, 'triangle'), 110);
+  const thanks = stars >= 5 ? pick(['Merci, c’était parfait ! Tu es le meilleur chauffeur de la ville. Garde la monnaie !', 'Super trajet ! Cinq étoiles, et voici un pourboire !']) : stars >= 3 ? 'Merci pour la course, bonne journée !' : 'Merci… mais tu as un peu secoué la voiture, fais attention !';
+  say(j.per, thanks);
+  toast(`Course payée : <b>${money(total)}</b>${tip ? ` dont ${money(tip)} de pourboire` : ''} · ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}`, 4500);
+  meter('LIBRE', `+${total.toFixed(2)} ${cur()}`, '#3ad06a');
+  const pp = R.pax.find(q => q.per === j.per); if (pp) setTimeout(() => alight(pp), 900);
+  R.job = null; R.jobAt = R.t + 7; refreshPanel();
+}
+
+/* ---------------- bus ---------------- */
+function busStops(){
+  const out = [];
+  for (const t of tiles.values()){
+    if (!t.data) continue;
+    const named = t.data.pois.filter(p => p.icon === '🚏');
+    for (const f of t.data.furn || []) if (f.t === 'bus'){ const n = named.find(p => Math.abs(p.x - f.x) < 1.5 && Math.abs(p.z - f.z) < 1.5); out.push({x:f.x, z:f.z, name:n?.name || null, key:Math.round(f.x) + ':' + Math.round(f.z)}); }
+  }
+  return out;
+}
+function roadName(x, z){
+  let best = null, bd = 45;
+  for (const rd of roadNet.roads){ if (!rd.name) continue; const p = rd.pts; for (let i = 0; i < p.length; i += 2){ const d = Math.abs(p[i] - x) + Math.abs(p[i+1] - z); if (d < bd){ bd = d; best = rd.name; } } }
+  return best;
+}
+const BUS_MAX = () => isTouch ? 8 : 14;
+function nextStop(){
+  const b = R.bus, fx = Math.sin(player.h), fz = Math.cos(player.h);
+  let best = null, bs = 1e9;
+  for (const s of busStops()){
+    if (b.visited.includes(s.key)) continue;
+    const dx = s.x - player.x, dz = s.z - player.z, d = Math.hypot(dx, dz); if (d < 70 || d > 1100) continue;
+    const ahead = (dx*fx + dz*fz)/d, sc = d*(ahead > .2 ? 1 : 2.5);
+    if (sc < bs){ bs = sc; best = s; }
+  }
+  let stop = null;
+  if (best){ const lane = H.nearestRoad(best.x, best.z, 40); if (lane){ const ox = best.x - lane.x, oz = best.z - lane.z, L = Math.hypot(ox, oz) || 1; stop = {lane, wait:{x:best.x + ox/L*.8, z:best.z + oz/L*.8}, name:best.name || roadName(best.x, best.z) || 'Arrêt du quartier', key:best.key}; } }
+  if (!stop){
+    const r = roadPoints(140, 520); if (!r.length){ b.retry = R.t + 4; return; }
+    const fwd = r.filter(c => (c.cx - player.x)*fx + (c.cz - player.z)*fz > 0), c = pick(fwd.length ? fwd : r), sp = spotFrom(c);
+    stop = {lane:sp.lane, wait:sp.curb, name:sp.name ? sp.name : 'Arrêt Centre', key:'v' + Math.round(c.cx) + ':' + Math.round(c.cz)};
+  }
+  b.stop = stop; b.stage = 'drive'; b.request = null;
+  const n = Math.min(1 + Math.floor(Math.random()*4), BUS_MAX() - R.pax.length + 1);
+  for (let k = 0; k < Math.max(0, n); k++){
+    const per = busPersona(), p = figure(per), a = Math.random()*6.28, r = .6 + Math.random()*1.4;
+    p.root.position.set(stop.wait.x + Math.cos(a)*r, player.y, stop.wait.z + Math.sin(a)*r);
+    p.root.rotation.y = Math.atan2(stop.lane.x - stop.wait.x, stop.lane.z - stop.wait.z); scene.add(p.root);
+    R.waiting.push({per, p, bus:true});
+  }
+  if (R.pax.some(q => q.per.kind === 'bus') && Math.random() < .7) b.request = R.t + 4 + Math.random()*10;
+  busScreen('Prochain arrêt');
+  say(ANNONCE, `Prochain arrêt : ${stop.name}.`);
+}
+function busPersona(){ const look = randomLook(); return {kind:'bus', name:pick(look.female ? ['Une dame', 'Une passagère', 'Une étudiante', 'Une maman'] : ['Un monsieur', 'Un passager', 'Un étudiant', 'Un papa']), female:look.female, look, voice:{pitch:look.female ? 1.18 : .9, rate:1}}; }
+function busScreen(sub){ const ck = veh()?.cockpit, b = R.bus; if (ck && b?.stop) drawBusScreen(ck, `Ligne ${b.line}  ·  ${R.pax.filter(q => q.per.kind === 'bus').length} passagers`, b.stop.name, sub); }
+function busDoors(open){ const ck = veh()?.cockpit; if (ck?.doors) for (const d of ck.doors) d.target = open ? 1 : 0; if (open !== R.bus.doorsOpen){ R.bus.doorsOpen = open; H.sfx?.noise(.35, 900, .6); if (!open){ H.sfx?.tone(1046, .12, .1); setTimeout(() => H.sfx?.tone(1046, .12, .1), 220); } } }
+function updateBus(dt){
+  const b = R.bus; if (!b) return;
+  if (!b.stop){ if (R.t > (b.retry || 0)) nextStop(); return; }
+  const v = Math.abs(player.v), d = Math.hypot(b.stop.lane.x - player.x, b.stop.lane.z - player.z);
+  for (const q of R.waiting) if (q.bus && d < 60 && q.p.wave <= 0 && Math.random() < dt*.3) q.p.wave = 1.6;
+  if (b.request && R.t > b.request){ b.request = null; b.requested = true; H.sfx?.tone(880, .25, .12); setTimeout(() => H.sfx?.tone(660, .35, .12), 260); busScreen('Arrêt demandé'); }
+  if (b.stage === 'drive'){
+    if (d < 15 && v < .5){
+      b.stage = 'stop'; b.t0 = R.t; busDoors(true);
+      // descente
+      const aboard = R.pax.filter(q => q.per.kind === 'bus' && !q.walking), nOff = b.requested ? Math.max(1, Math.floor(aboard.length*Math.random()*.6)) : Math.floor(aboard.length*Math.random()*.35);
+      aboard.sort(() => Math.random() - .5).slice(0, nOff).forEach((q, k) => setTimeout(() => { if (R.pax.includes(q)) alight(q); }, 600 + k*700));
+      // montée
+      const wait = R.waiting.filter(q => q.bus); let k = 0;
+      for (const q of wait){
+        const seat = freeSeat('random'); if (!seat || R.pax.length >= BUS_MAX()){ if (cool('busfull', 10)) say(ANNONCE, 'Le bus est complet. Prochain bus dans cinq minutes.'); break; }
+        R.waiting.splice(R.waiting.indexOf(q), 1);
+        const from = {x:q.p.root.position.x, z:q.p.root.position.z}; scene.remove(q.p.root);
+        const pp = board(q.per, seat, from, () => { R.money += 2.5; saveMoney(); b.tickets = (b.tickets || 0) + 1; H.sfx?.tone(1568, .06, .07); busScreen(''); }, 1 + nOff*.7 + k*.9);
+        pp.p.walk = 1; k++;
+      }
+      b.requested = false;
+    }
+  } else if (b.stage === 'stop'){
+    const busy = R.walkers.length > 0;
+    if (v > 1.2 || (!busy && R.t - b.t0 > 3)){
+      if (v > 1.2) for (const w of [...R.walkers]){ const pp = R.pax.find(q => q.walker === w && q.walking); if (pp){ R.walkers.splice(R.walkers.indexOf(w), 1); R.pax.splice(R.pax.indexOf(pp), 1); scene.remove(pp.p.root); } }
+      busDoors(false); b.visited.push(b.stop.key); if (b.visited.length > 6) b.visited.shift();
+      for (const q of R.waiting.filter(q => q.bus)) scene.remove(q.p.root);
+      R.waiting = R.waiting.filter(q => !q.bus);
+      b.stop = null; b.retry = R.t + 1.2; refreshPanel();
+    }
+  }
+}
+function animDoors(dt){
+  const ck = veh()?.cockpit; if (!ck?.doors) return;
+  for (const d of ck.doors){
+    d.open += (d.target - d.open)*Math.min(1, dt*3.5);
+    for (const l of d.leaves){ l.x0 ??= l.g.position.x; l.g.position.z = l.z + l.s*d.open*l.lw*.92; l.g.position.x = l.x0 + Math.sign(l.x0)*d.open*.07; }
+  }
+}
+
+/* ---------------- la balade vers un lieu ---------------- */
+function updateTrip(){
+  const tr = R.trip; if (!tr) return;
+  const d = Math.hypot(tr.dest.x - player.x, tr.dest.z - player.z);
+  if (d < 22 && Math.abs(player.v) < .8){
+    R.seen.add(tr.dest.name); R.trip = null;
+    const who = R.pax.find(q => q.per === tr.who) ? tr.who : R.pax.find(q => !q.walking)?.per;
+    if (who) say(who, pick([`On est arrivés à ${tr.dest.name} ! Bravo, tu conduis super bien !`, `Et voilà ${tr.dest.name} ! Merci pour la balade !`, 'On est arrivés ! C’était trop bien !']));
+    else toast(`Arrivé à ${tr.dest.name}`);
+    H.sfx?.tone(784, .12, .1, 'triangle'); setTimeout(() => H.sfx?.tone(1046, .2, .1, 'triangle'), 140);
+  }
+}
+
+/* ---------------- réactions ---------------- */
+export function rideEvent(kind, val = 0){
+  const talkers = R.pax.filter(q => !q.walking); if (!talkers.length) return;
+  if (kind === 'bump' && val > 2.5){
+    if (R.job?.stage === 'ride') R.job.bumps++;
+    if (cool('bump', 3)){ const q = pick(talkers); say(q.per, q.per.dog ? 'Ouaf ! Ouaf !' : pick(['Aïe !', 'Oh là là, attention !', 'Ouille ! Doucement !', 'Hé, on a cogné !'])); }
+  }
+  if (kind === 'horn' && cool('horn', 20)){ const q = pick(talkers); say(q.per, q.per.dog ? 'Wouf !' : q.per.kind === 'kid' ? 'Pouet pouet ! Hihi !' : 'Pourquoi tu klaxonnes ?'); }
+}
+function speedCheck(dt){
+  const lim = H.speedLimit?.() || 0, v = Math.abs(player.v)*3.6;
+  R.over = lim && v > lim + 12 ? (R.over || 0) + dt : 0;
+  if (R.over > 3 && cool('speed', 30)){
+    const q = R.pax.filter(q => !q.walking && !q.p.dog); if (!q.length) return;
+    const per = pick(q).per;
+    say(per, per.kind === 'kid' ? 'Waouh, trop vite ! Mais c’est limité à ' + lim + ' ici !' : `Attention, c’est limité à ${lim} ici !`);
+  }
+}
+
+/* ---------------- boucle ---------------- */
+export function updateRide(dt){
+  R.t += dt;
+  processFamily();
+  for (let k = R.walkers.length - 1; k >= 0; k--){
+    const w = R.walkers[k], r = w.p.root;
+    if (w.wait > 0){ w.wait -= dt; continue; }
+    if (w.dyn) w.to = w.dyn();
+    const dx = w.to.x - r.position.x, dz = w.to.z - r.position.z, d = Math.hypot(dx, dz);
+    if (d < .3){ w.p.walk = 0; R.walkers.splice(k, 1); w.done?.(); continue; }
+    const st = Math.min(d, w.speed*dt); r.position.x += dx/d*st; r.position.z += dz/d*st; r.position.y = player.y; r.rotation.y = Math.atan2(dx, dz);
+    w.p.walk = 1; w.p.dog ? animateDog(w.p, dt) : animate(w.p, dt);
+    if (w.p.dog){ w.p.root.position.y += Math.abs(Math.sin(R.t*12))*.03; }
+  }
+  for (const q of R.pax) if (!q.walking) q.p.dog ? animateDog(q.p, dt) : animate(q.p, dt);
+  for (const q of R.waiting) q.p.dog ? animateDog(q.p, dt) : animate(q.p, dt);
+  if (R.mode === 'taxi') updateTaxi(dt);
+  if (R.mode === 'bus') updateBus(dt);
+  animDoors(dt);
+  updateTrip(); speedCheck(dt);
+  if ((R.nextChat -= dt) < 0){ R.nextChat = 28 + Math.random()*30; if (Math.abs(player.v) > 2) chatter(); }
+  // balise lumineuse sur l'objectif
+  const tg = target();
+  if (tg){ beacon().visible = true; beacon().position.set(tg.x, player.y, tg.z); beacon().children[1].scale.setScalar(1 + Math.sin(R.t*3)*.08); }
+  else if (beaconM) beaconM.visible = false;
+  if ((R.uiT = (R.uiT || 0) - dt) < 0){ R.uiT = .5; renderStatus(); }
+}
+function target(){
+  const j = R.job;
+  if (j?.stage === 'pickup') return j.spot.lane;
+  if (j?.stage === 'ride') return j.dest;
+  if (R.bus?.stop) return R.bus.stop.lane;
+  if (R.trip) return R.trip.dest;
+  return null;
+}
+let beaconM = null;
+function beacon(){
+  if (beaconM) return beaconM;
+  beaconM = new THREE.Group();
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 60, 20, 1, true), new THREE.MeshBasicMaterial({color:'#f2c230', transparent:true, opacity:.16, depthWrite:false, side:THREE.DoubleSide, blending:THREE.AdditiveBlending}));
+  col.position.y = 30;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.7, 40), new THREE.MeshBasicMaterial({color:'#f2c230', transparent:true, opacity:.75, depthWrite:false, side:THREE.DoubleSide}));
+  ring.rotation.x = -Math.PI/2; ring.position.y = .08;
+  beaconM.add(col, ring); scene.add(beaconM); return beaconM;
+}
+// pour l'écran central et la mini-carte
+export function rideNav(){
+  const tg = target(); if (!tg) return null;
+  const j = R.job, d = Math.hypot(tg.x - player.x, tg.z - player.z);
+  let a = Math.atan2(tg.x - player.x, tg.z - player.z) - player.h; a = Math.atan2(Math.sin(a), Math.cos(a));
+  const nav = {dist:distTxt(d), bearing:-a};
+  if (j?.stage === 'pickup' || j?.stage === 'boarding') Object.assign(nav, {title:'Client à prendre', name:j.per.name, sub:j.spot.name || ''});
+  else if (j?.stage === 'ride') Object.assign(nav, {title:'Destination', name:j.dest.name, sub:`Course ${money(j.fare)}`});
+  else if (R.bus?.stop) Object.assign(nav, {title:`Ligne ${R.bus.line} · prochain arrêt`, name:R.bus.stop.name, sub:R.bus.stage === 'stop' ? 'Montée des passagers' : ''});
+  else if (R.trip) Object.assign(nav, {title:'On va à', name:R.trip.dest.name, sub:''});
+  return nav;
+}
+export function rideMarkers(){
+  const m = [], tg = target(); if (tg) m.push({x:tg.x, z:tg.z, color:'#f2c230'});
+  for (const q of R.waiting) if (q.bus && !tg) m.push({x:q.p.root.position.x, z:q.p.root.position.z, color:'#6fbf86'});
+  return m;
+}
+export function rideMusic(){ return R.music; }
+
+/* ---------------- changement de véhicule ou de ville ---------------- */
+export function rideVehicle(v, newPlace){
+  clearPeople(true);
+  if (R.job){ R.job = null; R.jobAt = R.t + 3; }
+  if (R.mode === 'bus' && state.vehicle.id !== 'bus'){ R.mode = null; R.bus = null; }
+  if (R.mode === 'bus') R.bus = {line:R.bus?.line || 1 + Math.floor(Math.random()*30), visited:[], stop:null, retry:R.t + 3};
+  if (R.mode === 'taxi' && !seats().length){ R.mode = null; }
+  if (newPlace){ R.trip = null; R.offer = null; R.seen.clear(); }
+  R.trip = R.trip && !newPlace ? R.trip : null;
+  if (R.mode !== 'taxi') meter('LIBRE', '', '#3ad06a');
+  refreshPanel(); renderChat();
+}
+export function rideStop(){ try { speechSynthesis?.cancel(); } catch {} if (rec) rec.stop(); }
+
+/* ---------------- interface : panneau Passagers et discussion ---------------- */
+const ICON = {
+  close:'<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  mic:'<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  send:'<svg class="i" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7-7-1z"/></svg>',
+  people:'<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg>',
+};
+function setMode(m){
+  if (R.mode === m){ m = null; }
+  if (R.mode === 'taxi' && R.job){
+    const j = R.job, pp = R.pax.find(q => q.per === j.per); R.waiting = R.waiting.filter(q => q.p !== j.p);
+    if (!pp) scene.remove(j.p.root);
+    else if (pp.walking){ R.walkers = R.walkers.filter(w => w !== pp.walker); scene.remove(pp.p.root); R.pax.splice(R.pax.indexOf(pp), 1); }
+    else { say(j.per, 'Bon, je descends ici. Au revoir !'); alight(pp); }
+    R.job = null; meter('LIBRE', '', '#3ad06a');
+  }
+  if (R.mode === 'bus'){ for (const q of R.waiting) scene.remove(q.p.root); R.waiting = []; busDoors(false); R.bus = null; }
+  R.mode = m;
+  if (m === 'taxi'){ R.jobAt = R.t + .5; toast(state.vehicle.id === 'limo' ? 'Soirée VIP : des stars vont t’appeler' : 'Taxi : la centrale va t’envoyer un client'); }
+  if (m === 'bus'){ R.bus = {line:1 + Math.floor(Math.random()*30), visited:[], stop:null, retry:R.t + .5}; toast('Ligne de bus : arrête-toi au point jaune, les portes s’ouvrent toutes seules'); }
+  refreshPanel(); renderStatus();
+}
+export function togglePanel(force){
+  const p = $('#ridePanel'), show = force ?? p.hidden; p.hidden = !show; $('#bRide').classList.toggle('on', show);
+  if (show){ unlockVoice(); refreshPanel(); }
+}
+function unlockVoice(){ if (R.unlocked || !window.speechSynthesis) return; R.unlocked = true; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} }
+function refreshPanel(){
+  const fl = $('#famList'); if (!fl) return;
+  const n = seats().length;
+  fl.innerHTML = FAMILY.map(f => {
+    const on = R.family.has(f.id), c = f.dog ? '#b07a3e' : f.look.shirt, h = f.dog ? '#7a5228' : f.look.hair;
+    return `<button data-f="${f.id}" class="${on ? 'on' : ''}" ${!on && !n ? 'disabled' : ''}><i style="--c:${c};--h:${h}"></i><span>${f.name}</span></button>`;
+  }).join('');
+  const sp = state.vehicle || {};
+  $('#mTaxi').classList.toggle('on', R.mode === 'taxi'); $('#mBus').classList.toggle('on', R.mode === 'bus');
+  $('#mTaxi').disabled = !n || sp.id === 'bus' || sp.id === 'train';
+  $('#mBus').disabled = sp.id !== 'bus';
+  $('#mTaxi span').textContent = sp.id === 'limo' ? 'Des stars t’attendent pour une soirée VIP' : sp.id === 'bus' || sp.id === 'train' ? 'Prends une voiture dans le menu' : 'Des clients t’attendent au bord de la route';
+  $('#mBus span').textContent = sp.id === 'bus' ? 'Arrête-toi aux arrêts, les gens montent et descendent' : 'Choisis le bus dans le menu';
+  $('#rpSeats').textContent = n ? `${R.pax.length} sur ${n} places` : 'Pas de place passager';
+  $('#rpMoney').textContent = money(R.money);
+  $('#rpVoice').checked = R.voiceOn;
+}
+function renderChat(){
+  const box = $('#chat'); if (!box) return;
+  const show = R.pax.length > 0 || !!R.mode || R.t - (R.log.at(-1)?.t ?? -99) < 15;
+  box.hidden = !show; document.body.classList.toggle('chatting', show);
+  const n = isTouch ? 2 : 4;
+  $('#chatLog').innerHTML = R.log.slice(-n).map(m => `<p class="${m.cls || ''}">${m.who ? `<b>${esc(m.who)}</b>` : ''}${esc(m.text)}</p>`).join('') || '<p class="sys">Parle à tes passagers : écris ou appuie sur le micro</p>';
+}
+function renderStatus(){
+  const s = $('#chatStat'); if (!s) return;
+  const nav = rideNav();
+  const mode = R.mode === 'taxi' ? (state.vehicle.id === 'limo' ? 'VIP' : 'Taxi') : R.mode === 'bus' ? `Ligne ${R.bus?.line ?? ''}` : R.trip ? 'Balade' : R.pax.length ? 'Passagers' : '';
+  s.innerHTML = `<b>${mode}</b>${nav ? `<span>${esc(nav.name)} · ${nav.dist}</span>` : `<span>${R.pax.filter(q => !q.walking).length} à bord</span>`}<em>${money(R.money)}</em>`;
+  renderChat();
+}
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
+function buildUI(){
+  const hud = $('#hud');
+  const b = document.createElement('button'); b.id = 'bRide'; b.setAttribute('aria-label', 'Passagers'); b.innerHTML = ICON.people + '<span>Passagers</span>';
+  $('#btns').insertBefore(b, $('#bCam')); b.onclick = () => togglePanel();
+  hud.insertAdjacentHTML('beforeend', `
+  <div id="ridePanel" class="hp" hidden>
+    <div class="rp-h"><b>Passagers</b><span id="rpSeats"></span><button id="rpClose" aria-label="Fermer">${ICON.close}</button></div>
+    <div class="rp-t">Ta famille et tes amis</div>
+    <div class="rp-fam" id="famList"></div>
+    <div class="rp-t">Travailler</div>
+    <div class="rp-jobs"><button id="mTaxi"><b>Taxi</b><span></span></button><button id="mBus"><b>Ligne de bus</b><span></span></button></div>
+    <div class="rp-f"><span>Tirelire <b id="rpMoney"></b></span><label><input type="checkbox" id="rpVoice"> Voix des passagers</label></div>
+  </div>
+  <div id="chat" class="hp" hidden>
+    <div id="chatStat"></div>
+    <div id="chatLog"></div>
+    <form id="chatForm" autocomplete="off">
+      <input id="chatIn" placeholder="Réponds à tes passagers" maxlength="140" enterkeyhint="send">
+      <button type="button" id="chatMic" aria-label="Parler au micro">${ICON.mic}</button>
+      <button type="submit" id="chatSend" aria-label="Envoyer">${ICON.send}</button>
+    </form>
+  </div>`);
+  $('#rpClose').onclick = () => togglePanel(false);
+  $('#famList').onclick = e => { const btn = e.target.closest('button[data-f]'); if (btn){ unlockVoice(); toggleFamily(btn.dataset.f); } };
+  $('#mTaxi').onclick = () => { unlockVoice(); setMode('taxi'); };
+  $('#mBus').onclick = () => { unlockVoice(); setMode('bus'); };
+  $('#rpVoice').onchange = e => { R.voiceOn = e.target.checked; try { localStorage.setItem('pt_voice', R.voiceOn ? '1' : '0'); } catch {} if (!R.voiceOn) speechSynthesis?.cancel(); };
+  $('#chatForm').onsubmit = e => { e.preventDefault(); unlockVoice(); const i = $('#chatIn'), t = i.value.trim(); if (t){ i.value = ''; playerSays(t); } if (isTouch) i.blur(); };
+  $('#chatMic').onclick = () => { unlockVoice(); listen(); };
+  if (!SR) $('#chatMic').hidden = true;
+  addEventListener('pointerdown', unlockVoice, {once:true});
+}
+export function initRide(h){ H = h; buildUI(); window.__ride = R; }
+export function focusChat(){ const c = $('#chat'); if (c && !c.hidden){ $('#chatIn').focus(); return true; } return false; }
