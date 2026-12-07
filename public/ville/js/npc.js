@@ -80,6 +80,41 @@ function place(c, snap){
   return L;
 }
 let lastDt = .016;
+/* ---- virages en courbe pour les voitures (au lieu de pivoter d'un coup) ---- */
+const laneOffRd = rd => rd.oneway ? 0 : Math.min(rd.w/4, 1.9)*(state.driveLeft ? -1 : 1);
+function segInfo(a){ const [ax, az, bx, bz] = segPts(a), L = Math.hypot(bx - ax, bz - az) || 1; return {ax, az, L, fx:(bx - ax)/L, fz:(bz - az)/L, o:laneOffRd(a.rd)}; }
+const ptOn = (S, s) => [S.ax + S.fx*s - S.fz*S.o, S.az + S.fz*s + S.fx*S.o];
+function buildCurve(c){
+  const A = segInfo(c), B = segInfo(c.next), Rin = Math.min(7, A.L*.45), Rout = Math.min(7, B.L*.45);
+  if (Rin < .5 || Rout < .5) return null;
+  const P0 = ptOn(A, A.L - Rin), P2 = ptOn(B, Rout), a1 = ptOn(A, A.L), a2 = ptOn(B, 0), cr = A.fx*B.fz - A.fz*B.fx;
+  let P1;
+  if (Math.abs(cr) < .08) P1 = [(P0[0] + P2[0])/2, (P0[1] + P2[1])/2];
+  else { const t = ((a2[0] - a1[0])*B.fz - (a2[1] - a1[1])*B.fx)/cr; P1 = [a1[0] + A.fx*t, a1[1] + A.fz*t]; }
+  return {P0, P1, P2, Rin, Rout, tot:Rin + Rout, for:c.next, rd:c.next.rd, i:c.next.i, dir:c.next.dir};
+}
+function bez(C, u){
+  u = clamp(u, 0, 1); const a = (1 - u)*(1 - u), b = 2*(1 - u)*u, d = u*u;
+  return [a*C.P0[0] + b*C.P1[0] + d*C.P2[0], a*C.P0[1] + b*C.P1[1] + d*C.P2[1],
+    2*(1 - u)*(C.P1[0] - C.P0[0]) + 2*u*(C.P2[0] - C.P1[0]), 2*(1 - u)*(C.P1[1] - C.P0[1]) + 2*u*(C.P2[1] - C.P1[1])];
+}
+function placeCar(c, dt){
+  const S = segInfo(c); let x, z, hx, hz;
+  if (c.curve && c.curve.rd === c.rd && c.curve.i === c.i && c.curve.dir === c.dir && c.s < c.curve.Rout){
+    [x, z, hx, hz] = bez(c.curve, (c.curve.Rin + c.s)/c.curve.tot);          // sortie du virage
+  } else {
+    if (c.next && typeof c.next === 'object' && (!c.curveNext || c.curveNext.for !== c.next) && S.L - c.s < 8) c.curveNext = buildCurve(c);
+    const C = c.curveNext && c.curveNext.for === c.next ? c.curveNext : null;
+    if (C && S.L - c.s < C.Rin) [x, z, hx, hz] = bez(C, (c.s - (S.L - C.Rin))/C.tot);   // entrée du virage
+    else { [x, z] = ptOn(S, Math.min(c.s, S.L)); hx = S.fx; hz = S.fz; }
+  }
+  const th = Math.atan2(hx, hz); let d = th - c.h; d = Math.atan2(Math.sin(d), Math.cos(d));
+  const nh = c.h + d*Math.min(1, dt*14);
+  // roues avant qui braquent selon le virage
+  const steer = clamp((nh - c.h)/Math.max(dt, .001)*2.6/Math.max(c.speed, 1.5), -.6, .6);
+  c.steer = (c.steer || 0) + (steer - (c.steer || 0))*Math.min(1, dt*8);
+  c.h = nh; c.x = x; c.z = z;
+}
 function removeCar(k){ const c = cars[k]; scene.remove(c.v.root); c.v.root.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); }); cars.splice(k, 1); }
 
 function updateCars(dt){
@@ -121,19 +156,22 @@ function updateCars(dt){
     c.wait = blockedByPlayer && c.speed < .3 ? c.wait + dt : 0;
     if (c.wait > 2.5 && performance.now() - c.honked > 4000){ c.honked = performance.now(); hooks.honk(Math.hypot(c.x - player.x, c.z - player.z)); }
     c.s += c.speed*dt;
-    let guard = 0;
-    while (c.s > place(c, false) && guard++ < 4){
-      const Lc = Math.hypot(bx - ax, bz - az) || 1; c.s -= Lc;
-      if (c.next === 'end'){ c.dead = true; break; }
-      if (c.next === 'uturn'){ c.dir = -c.dir; }
-      else { c.rd = c.next.rd; c.i = c.next.i; c.dir = c.next.dir; }
-      c.next = null; break;
+    const Lc = segInfo(c).L;
+    if (c.s > Lc){
+      c.s -= Lc;
+      if (c.next === 'end') c.dead = true;
+      else if (c.next === 'uturn'){
+        // cul-de-sac : loin de toi la voiture disparaît, sinon elle fait demi-tour en douceur
+        if (Math.hypot(c.x - player.x, c.z - player.z) > 45) c.dead = true; else { c.dir = -c.dir; c.s = 0; }
+        c.curve = null;
+      } else { c.curve = c.curveNext && c.curveNext.for === c.next ? c.curveNext : null; c.rd = c.next.rd; c.i = c.next.i; c.dir = c.next.dir; }
+      c.next = null; c.curveNext = null;
     }
     if (c.dead){ removeCar(k); continue; }
-    place(c, false);
+    placeCar(c, dt);
     groundY(c, dt);
     c.v.root.position.set(c.x, c.y, c.z); c.v.root.rotation.y = c.h;
-    for (const w of c.v.wheels) w.rotation.x += c.speed*dt/w.userData.r;
+    for (const w of c.v.wheels){ w.rotation.x += c.speed*dt/w.userData.r; if (w.userData.front) w.rotation.y = c.steer || 0; }
   }
   NPC_HEAD.emissiveIntensity = .2 + state.night*2.5;
   NPC_TAIL.emissiveIntensity = .3 + state.night*1.6;

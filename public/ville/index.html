@@ -160,7 +160,7 @@
   #attrib a{color:#fff}
   #attrib.dbg{font-size:12px;background:var(--h-bg);padding:4px 8px;border-radius:8px;text-shadow:none}
   /* clignotants : flèche verte comme au tableau de bord */
-  #blinkHud{position:absolute;left:50%;top:64px;transform:translateX(-50%);opacity:0;color:var(--h-ok)}
+  #blinkHud{position:absolute;left:50%;bottom:176px;transform:translateX(-50%);opacity:0;color:var(--h-ok)}
   #blinkHud svg{width:36px;height:36px;fill:currentColor;display:none}
   #blinkHud[data-dir=l] .l,#blinkHud[data-dir=r] .r{display:block}
   /* écran de chargement */
@@ -209,7 +209,8 @@
     #speedo{left:50%;transform:translateX(-50%);bottom:12px;padding:8px 12px}
     #speedo .v{font-size:36px}
     #limit{width:40px;height:40px;border-width:5px;font-size:15px}
-    #radar{bottom:auto;top:60px;transform:translateX(-50%) scale(.7);transform-origin:top center}
+    #radar{bottom:auto;top:72px;left:12px;transform:scale(.7);transform-origin:top left}
+    #blinkHud{bottom:104px}
     #wheelPad{left:12px;bottom:12px}
     #gear{left:172px;bottom:12px}
     #pedGas{right:12px;bottom:12px} #pedBrake{right:84px;bottom:12px}
@@ -222,6 +223,8 @@
     #mapbox{right:56px}
     #minimap{width:112px !important;height:112px !important}
     #speedo{left:12px;transform:none;top:72px;bottom:auto}
+    #radar{top:176px}
+    #blinkHud{bottom:260px}
     #wheelPad{width:136px;height:136px}
     #gear{left:156px}
     #pedGas{width:56px;height:120px} #pedBrake{right:76px;width:68px;height:92px}
@@ -392,6 +395,6 @@
 <div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div></div>
 
 <script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
-<script type="module" src="./js/main.js?v=21"></script>
+<script type="module" src="./js/main.js?v=22"></script>
 </body>
 </html>
