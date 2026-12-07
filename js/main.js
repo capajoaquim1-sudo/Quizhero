@@ -400,19 +400,42 @@ function backToRoad(){ const r = nearestRoad(player.x, player.z, 800); if (r){ p
 const CAMS = ['🎥 Poursuite', '🎥 Vue du dessus', '🎥 Intérieur (volant)', '🎥 Hélico', '🎥 Cinéma'];
 function cycleCam(){ state.camMode = (state.camMode + 1) % CAMS.length; toast(CAMS[state.camMode]); snapCamera(); }
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tv = new THREE.Vector3(), tl = new THREE.Vector3();
+/* ---- joystick pour regarder autour : le rond se déplace dans le carré, la vue revient 5 s après ---- */
+const LOOK = {yaw:0, pitch:0, tyaw:0, tpitch:0, active:false, releasedAt:0, id:null};
+(() => {
+  const pad = $('#lookPad'), knob = $('#lookKnob'), R = 30;
+  const setKnob = (x, y) => { knob.style.transform = `translate(${x}px, ${y}px)`; };
+  const move = e => {
+    const r = pad.getBoundingClientRect(); let dx = e.clientX - (r.left + r.width/2), dy = e.clientY - (r.top + r.height/2);
+    const d = Math.hypot(dx, dy); if (d > R){ dx *= R/d; dy *= R/d; }
+    setKnob(dx, dy);
+    LOOK.tyaw = -dx/R*Math.PI;            // jusqu'à regarder derrière soi
+    LOOK.tpitch = -dy/R*.55;              // vers le haut / vers le bas
+  };
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); LOOK.id = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch {} LOOK.active = true; pad.classList.add('on'); move(e); });
+  pad.addEventListener('pointermove', e => { if (LOOK.active && e.pointerId === LOOK.id) move(e); });
+  const up = e => { if (e.pointerId !== LOOK.id) return; LOOK.active = false; LOOK.releasedAt = performance.now(); pad.classList.remove('on'); };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+  LOOK.reset = () => { LOOK.tyaw = LOOK.tpitch = 0; setKnob(0, 0); };
+})();
+function updateLook(dt, now){
+  if (!LOOK.active && (LOOK.tyaw || LOOK.tpitch) && now - LOOK.releasedAt > 5000) LOOK.reset();
+  const k = Math.min(1, dt*(LOOK.active ? 10 : 3));
+  LOOK.yaw += (LOOK.tyaw - LOOK.yaw)*k; LOOK.pitch += (LOOK.tpitch - LOOK.pitch)*k;
+}
 function camTarget(){
-  const sp = state.vehicle, P = player, fx = Math.sin(P.camH), fz = Math.cos(P.camH);
+  const sp = state.vehicle, P = player, fx = Math.sin(P.camH + LOOK.yaw), fz = Math.cos(P.camH + LOOK.yaw), pu = LOOK.pitch;
   switch (state.camMode){
-    case 0: if (sp.id === 'train') return [P.x - fx*20, 9.5, P.z - fz*20, P.x + fx*8, 1.5, P.z + fz*8];
-      { const d = sp.len*.9 + 6, hgt = 2.4 + sp.len*.2; return [P.x - fx*d, hgt, P.z - fz*d, P.x + fx*4, 1.3, P.z + fz*4]; }
+    case 0: if (sp.id === 'train') return [P.x - fx*20, Math.max(2, 9.5 - pu*8), P.z - fz*20, P.x + fx*8, 1.5 + pu*12, P.z + fz*8];
+      { const d = sp.len*.9 + 6, hgt = 2.4 + sp.len*.2; return [P.x - fx*d, Math.max(.9, hgt - pu*3), P.z - fz*d, P.x + fx*4, 1.3 + pu*8, P.z + fz*4]; }
     case 1: return [P.x - fx*8, 70, P.z - fz*8, P.x, 0, P.z];
     case 2: if (P.veh?.cockpit){
-      const e = P.veh.cockpit.eye, c = Math.cos(P.h), s = Math.sin(P.h), ex = P.x + e.x*c + e.z*s, ez = P.z - e.x*s + e.z*c, f2x = Math.sin(P.h), f2z = Math.cos(P.h);
-      return [ex, e.y, ez, ex + f2x*30 + (Math.sin(P.h + P.steer*.6) - f2x)*12, e.y - 1.1, ez + f2z*30 + (Math.cos(P.h + P.steer*.6) - f2z)*12];
+      const e = P.veh.cockpit.eye, c = Math.cos(P.h), s = Math.sin(P.h), ex = P.x + e.x*c + e.z*s, ez = P.z - e.x*s + e.z*c, a = P.h + LOOK.yaw, f2x = Math.sin(a), f2z = Math.cos(a);
+      return [ex, e.y, ez, ex + f2x*30 + (Math.sin(a + P.steer*.6) - f2x)*12, e.y - 1.1 + pu*30, ez + f2z*30 + (Math.cos(a + P.steer*.6) - f2z)*12];
     }
     { const hy = {bus:2.4, truck:2.6, fire:2.6, train:2.6, tractor:2.4, moto:1.75}[sp.id] ?? 1.22;
       const fwd = {moto:.1, train:-1, tractor:-.6}[sp.id] ?? sp.len*.04;
-      return [P.x + fx*fwd, hy, P.z + fz*fwd, P.x + fx*30, hy - 1, P.z + fz*30]; }
+      return [P.x + fx*fwd, hy, P.z + fz*fwd, P.x + fx*30, hy - 1 + pu*30, P.z + fz*30]; }
     case 3: return [P.x - fx*40 + fz*25, 45, P.z - fz*40 - fx*25, P.x, 0, P.z];
     case 4: { const a = state.time*.15; return [P.x + Math.cos(a)*14, 2.2, P.z + Math.sin(a)*14, P.x, 1.1, P.z]; }
   }
@@ -666,7 +689,7 @@ function loop(now){
     p.material.opacity = Math.max(0, p.userData.life/2.4*.45);
     if (p.userData.life <= 0){ scene.remove(p); p.material.dispose(); smokes.splice(k, 1); }
   }
-  updateNpc(dt); updateWorld(dt); updateLandmarks();
+  updateNpc(dt); updateWorld(dt); updateLandmarks(); updateLook(dt, now);
   radar(now);
   updateCamera(dt);
   sky.position.copy(camera.position); stars.position.copy(camera.position);
@@ -727,7 +750,7 @@ function renderMirrors(){
   }
   if (overlay){
     // rétroviseur en haut de l'écran en vue de derrière
-    const W = innerWidth, H = innerHeight, narrow = W < 600, w = Math.min(narrow ? 150 : 300, W*.34), h = w*RH/RW;
+    const W = innerWidth, H = innerHeight, narrow = W < 600, w = Math.min(narrow ? 150 : isTouch ? 200 : 300, W*.34), h = w*RH/RW;
     const top = isTouch ? (narrow ? 176 : 64) : 16;
     ovCam.right = W; ovCam.top = H; ovCam.updateProjectionMatrix();
     ovView.scale.set(w, h, 1); ovView.position.set(W/2, H - top - h/2, .5);

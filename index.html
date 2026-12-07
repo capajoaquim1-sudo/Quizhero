@@ -170,6 +170,14 @@
   #ovsub{color:#a3a4ab !important}
   .spin{width:40px;height:40px;border-radius:50%;border:3px solid rgba(236,236,240,.12);border-top-color:#f2c230;animation:sp 1s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
+  /* joystick « regarder autour » : un carré, une croix fine et un rond */
+  #lookPad{position:absolute;left:16px;bottom:124px;width:88px;height:88px;border-radius:12px;border:1px solid var(--h-line);background:var(--h-bg);
+    pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+  #lookPad .lx{position:absolute;left:12px;right:12px;top:50%;height:1px;background:var(--h-line2)}
+  #lookPad .ly{position:absolute;top:12px;bottom:12px;left:50%;width:1px;background:var(--h-line2)}
+  #lookKnob{position:absolute;left:26px;top:26px;width:36px;height:36px;border-radius:50%;background:#3a3b40;border:1px solid rgba(236,236,240,.28);
+    box-shadow:0 2px 6px rgba(0,0,0,.4);transition:transform .25s var(--h-ease)}
+  #lookPad.on{cursor:grabbing} #lookPad.on #lookKnob{background:#4a4b51;transition:none}
   /* commandes tactiles */
   #touch{position:absolute;inset:0;pointer-events:none}
   #touch[hidden]{display:none}
@@ -209,8 +217,9 @@
     #speedo{left:50%;transform:translateX(-50%);bottom:12px;padding:8px 12px}
     #speedo .v{font-size:36px}
     #limit{width:40px;height:40px;border-width:5px;font-size:15px}
-    #radar{bottom:auto;top:72px;left:12px;transform:scale(.7);transform-origin:top left}
+    #radar{bottom:auto;top:72px;left:108px;transform:scale(.7);transform-origin:top left}
     #blinkHud{bottom:104px}
+    #lookPad{left:12px;top:72px;bottom:auto}
     #wheelPad{left:12px;bottom:12px}
     #gear{left:172px;bottom:12px}
     #pedGas{right:12px;bottom:12px} #pedBrake{right:84px;bottom:12px}
@@ -223,8 +232,9 @@
     #mapbox{right:56px}
     #minimap{width:112px !important;height:112px !important}
     #speedo{left:12px;transform:none;top:72px;bottom:auto}
-    #radar{top:176px}
+    #radar{top:176px;left:12px}
     #blinkHud{bottom:260px}
+    #lookPad{top:auto;bottom:164px;left:12px}
     #wheelPad{width:136px;height:136px}
     #gear{left:156px}
     #pedGas{width:56px;height:120px} #pedBrake{right:76px;width:68px;height:92px}
@@ -359,6 +369,7 @@
     <button id="bNames" aria-label="Noms des lieux"><svg class="i" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span>Noms des lieux</span></button>
     <button id="bSnd" aria-label="Son"><svg class="i" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span id="bSndL">Son</span></button>
   </div>
+  <div id="lookPad" aria-label="Regarder autour" title="Fais glisser le rond pour regarder autour"><span class="lx"></span><span class="ly"></span><div id="lookKnob"></div></div>
   <div id="toast" class="hp"></div>
   <div id="blinkHud"><svg class="l" viewBox="0 0 24 24"><path d="M10 5 3 12l7 7v-4h11V9H10z"/></svg><svg class="r" viewBox="0 0 24 24"><path d="M14 5l7 7-7 7v-4H3V9h11z"/></svg></div>
   <div id="attrib"></div>
@@ -395,6 +406,6 @@
 <div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div></div>
 
 <script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
-<script type="module" src="./js/main.js?v=22"></script>
+<script type="module" src="./js/main.js?v=23"></script>
 </body>
 </html>
