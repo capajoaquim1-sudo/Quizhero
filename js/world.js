@@ -142,6 +142,20 @@ function initMaterials(){
   return MAT;
 }
 export function worldMaterials(){ return initMaterials(); }
+// route mouillée : plus sombre, plus lisse, elle reflète le ciel et les lumières ; neige : herbe et toits blanchissent
+const WHITE = new THREE.Color('#ffffff'), tmpW = new THREE.Color();
+export function setWeatherLook(wet, snow, day = 1){
+  if (!MAT) return;
+  MAT.asphalt.roughness = .88 - .62*wet; MAT.asphalt.color.setScalar(1 - .32*wet); MAT.asphalt.envMapIntensity = 1 + 1.6*wet; MAT.asphalt.metalness = .15*wet;
+  MAT.paving.roughness = .85 - .45*wet; MAT.paving.color.setScalar(1 - .18*wet);
+  MAT.marks.roughness = .6 - .35*wet;
+  // la neige blanchit l'herbe, le sol, les toits et les arbres (un peu moins la nuit)
+  const e = snow*(.5 + 1.0*day), sn = m => { m.color.setScalar(1 - .55*snow); m.emissive.setRGB(e, e, e*1.04); };
+  for (const m of [MAT.grass, MAT.roof.flat, MAT.roof.tiles, MAT.roof.slate]) sn(m);
+  if (groundMesh) sn(groundMesh.material);
+  MAT.crown.emissive.setScalar(e*.45);
+  MAT.paving.emissive.setScalar(e*.5);
+}
 
 /* -------------------------------------------------------------------- */
 const tileKey = (i, j) => i + ',' + j;

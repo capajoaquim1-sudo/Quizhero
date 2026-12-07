@@ -9,11 +9,12 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js';
 import { tiles, T, MS, pumpTiles, loadTile, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
-  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible } from './world.js';
+  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js';
 import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js';
 import { updateLandmarks } from './landmarks.js';
 import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js';
 import { getTextures } from './textures.js';
+import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js';
 setDriveSide(() => state.driveLeft);
 import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js';
 
@@ -85,17 +86,17 @@ scene.add(moon);
 // nuages : bruit fractal animé dans un shader
 const clouds = (() => {
   const m = new THREE.ShaderMaterial({transparent:true, depthWrite:false, fog:false, side:THREE.DoubleSide,
-    uniforms:{uTime:U.uTime, uNight:U.uNight, uSun:{value:new THREE.Color('#ffffff')}, uOff:{value:new THREE.Vector2()}},
+    uniforms:{uTime:U.uTime, uNight:U.uNight, uSun:{value:new THREE.Color('#ffffff')}, uOff:{value:new THREE.Vector2()}, uCover:{value:.2}, uDark:{value:0}},
     vertexShader:`varying vec2 vP; varying float vD; uniform vec2 uOff; void main(){ vP = position.xy + uOff; vD = length(position.xy); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader:`uniform float uTime; uniform float uNight; uniform vec3 uSun; varying vec2 vP; varying float vD;
+    fragmentShader:`uniform float uTime; uniform float uNight; uniform vec3 uSun; uniform float uCover; uniform float uDark; varying vec2 vP; varying float vD;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
       float fbm(vec2 p){ float s = 0.0, a = .5; for (int k = 0; k < 6; k++){ s += a * n(p); p = p * 2.03 + 11.7; a *= .5; } return s; }
       void main(){ vec2 p = vP * .00045 + vec2(uTime * .004, uTime * .0015);
-        float c = smoothstep(.48, .78, fbm(p)); float edge = 1.0 - smoothstep(2500.0, 4200.0, vD);
-        vec3 col = mix(uSun, vec3(.12, .14, .2), uNight * .85) * (.75 + .3 * fbm(p * 3.0));
-        gl_FragColor = vec4(col, c * edge * .85); }`});
+        float c = smoothstep(.52 - uCover * .5, .8 - uCover * .42, fbm(p)); float edge = 1.0 - smoothstep(2500.0, 4200.0, vD);
+        vec3 col = mix(uSun, vec3(.12, .14, .2), uNight * .85) * (.75 + .3 * fbm(p * 3.0)) * (1.0 - uDark * .55);
+        gl_FragColor = vec4(col, c * edge * (.85 + uCover * .15)); }`});
   const g = new THREE.PlaneGeometry(9000, 9000); g.rotateX(Math.PI/2);
   const c = new THREE.Mesh(g, m); c.position.y = 650; c.renderOrder = -1; scene.add(c); return c;
 })();
@@ -521,6 +522,17 @@ const sfx = {
     const g = c.createGain(); g.gain.value = .9*k; s.connect(fl); fl.connect(g); g.connect(this.master); s.start(n);
   },
   thud(k){ this.noise(k, 400, .25); },
+  rain(k){
+    if (!this.ctx) return;
+    if (!this.rainG){
+      const c = this.ctx, buf = c.createBuffer(1, c.sampleRate*2, c.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+      const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = .6;
+      this.rainG = c.createGain(); this.rainG.gain.value = 0; src.connect(f); f.connect(this.rainG); this.rainG.connect(this.master); src.start();
+    }
+    this.rainG.gain.setTargetAtTime(state.running ? k*.09 : 0, this.ctx.currentTime, .4);
+  },
   splash(){ this.noise(1, 1600, 1.2); },
   mute(m){ if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : .7, this.ctx.currentTime, .05); },
 };
@@ -611,7 +623,16 @@ function updateSky(){
   sunGlow.position.copy(camera.position).addScaledVector(sd, 6000); sunGlow.visible = sd.y > -.04;
   sunGlow.material.opacity = clamp((sd.y + .04)/.1, 0, 1)*(.55 + .45*golden); sunGlow.material.color.set('#fff6e0').lerp(new THREE.Color('#ff9a4a'), golden*.7);
   clouds.material.uniforms.uSun.value.set('#ffffff').lerp(new THREE.Color('#ffb27a'), golden*.8);
-  if (grade){ grade.uniforms.uWarm.value = golden; }
+  // météo : nuages, lumière voilée, brouillard
+  const oc = clamp((W.cover - .45)/.55, 0, 1);
+  clouds.material.uniforms.uCover.value = W.cover; clouds.material.uniforms.uDark.value = Math.max(W.rain, W.snow*.5, oc*.4);
+  sun.intensity *= 1 - .72*oc; hemi.intensity += .18*oc*state.dayF;
+  sunGlow.material.opacity *= 1 - oc;
+  SU.turbidity.value += oc*9;
+  const q = QUALITY[state.quality];
+  scene.fog.density = (isTouch ? .0012 : .0007)*(1 + W.fog*9 + W.rain*1.8 + W.snow*2.5);
+  scene.fog.color.lerp(tmpC.set(state.night > .5 ? '#151a22' : '#a7adb3'), Math.max(W.fog, oc*.6));
+  if (grade){ grade.uniforms.uWarm.value = golden*(1 - oc); grade.uniforms.uSat.value = 1.08 - .2*oc; }
   if (bloom){ bloom.strength = .18 + .32*state.night; bloom.threshold = 1.0; bloom.radius = .35; }
   updateEnv(sd);
   return t;
@@ -690,6 +711,15 @@ function loop(now){
     if (p.userData.life <= 0){ scene.remove(p); p.material.dispose(); smokes.splice(k, 1); }
   }
   updateNpc(dt); updateWorld(dt); updateLandmarks(); updateLook(dt, now);
+  updateWeather(dt, camera); sfx.rain(W.rain);
+  if ((state.wxT = (state.wxT || 0) - dt) < 0){ state.wxT = .5; setWeatherLook(W.wet, W.snowAcc, state.dayF); }
+  // suspension : la caisse plonge au freinage, se cabre en accélérant et penche dans les virages
+  { const acc = (player.v - (player.vPrev ?? player.v))/Math.max(dt, .001), yr = Math.atan2(Math.sin(player.h - (player.hPrev ?? player.h)), Math.cos(player.h - (player.hPrev ?? player.h)))/Math.max(dt, .001);
+    player.vPrev = player.v; player.hPrev = player.h;
+    const k = Math.min(1, dt*5), big = ['bus', 'truck', 'fire'].includes(sp.id) ? 1.5 : 1;
+    player.pitch = (player.pitch || 0) + (clamp(-acc*.0045*big, -.05, .05) - (player.pitch || 0))*k;
+    player.roll = (player.roll || 0) + (clamp(player.v*yr*.0035*big, -.06, .06) - (player.roll || 0))*k;
+    v.root.rotation.order = 'YXZ'; v.root.rotation.x = player.pitch; if (!v.lean) v.root.rotation.z = player.roll; }
   radar(now);
   updateCamera(dt);
   sky.position.copy(camera.position); stars.position.copy(camera.position);
@@ -711,7 +741,8 @@ function loop(now){
     const t = updateSky();
     $('#clk').textContent = t.str;
     const myTz = Intl.DateTimeFormat().resolvedOptions().timeZone, mine = new Date().toLocaleTimeString('fr-CH', {hour:'2-digit', minute:'2-digit'});
-    $('#clkc').textContent = `Heure réelle à ${state.place.name.split(' – ')[0]} · ${t.date}` + (myTz !== state.place.tz ? ` · chez toi ${mine}` : '');
+    const wl = weatherLabel();
+    $('#clkc').textContent = `${state.place.name.split(' – ')[0]} · ${t.date}` + (wl ? ` · ${wl}` : '') + (myTz !== state.place.tz ? ` · chez toi ${mine}` : '');
     $('#spd').textContent = Math.round(Math.abs(player.v)*3.6);
     const lim = speedLimitHere(); $('#limit').hidden = !lim; if (lim){ $('#limit').textContent = lim; $('#speedo').classList.toggle('fast', Math.abs(player.v)*3.6 > lim + 3); }
     const dbg = photo.active && !(photo.ready && photo.tiles.visibleTiles.size);
@@ -889,6 +920,7 @@ async function start(){
   state.place = selPlace; state.driveLeft = !!selPlace.left;
   state.origin = {lat:selPlace.lat, lon:selPlace.lon};
   state.mLat = 111320; state.mLon = 111320*Math.cos(selPlace.lat*Math.PI/180);
+  fetchWeather(selPlace.lat, selPlace.lon);
   Object.assign(player, {x:0, z:0, h:0, v:0, steer:0, camH:0});
   player.veh = buildVehicle(selVeh);
   startWorld();
@@ -930,6 +962,7 @@ $('#bCam').onclick = cycleCam;
 $('#bDay').onclick = cycleDay;
 $('#bQual').onclick = cycleQuality;
 $('#bSnd').onclick = () => { state.muted = !state.muted; sfx.mute(state.muted); $('#bSndL').textContent = state.muted ? 'Muet' : 'Son'; $('#bSnd').classList.toggle('on', state.muted); };
+$('#bWx').onclick = () => { const m = cycleWeather(); $('#bWxL').textContent = m; toast(m); };
 $('#bNames').onclick = () => { state.showLabels = !state.showLabels; $('#bNames').classList.toggle('on', state.showLabels); toast(state.showLabels ? 'Noms des lieux affichés' : 'Noms des lieux cachés'); };
 
 renderMenu();
