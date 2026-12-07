@@ -96,7 +96,37 @@ function profileBody(parent, o){
   box(parent, W*.98, .12, .12, DARK, 0, cl + .3, -L/2 - .02);
   box(parent, W*.5, .2, .04, DARK, 0, belt - .25, L/2 + .02);         // calandre
   for (const s of [-1, 1]) box(parent, .14, .1, .22, paint(color), s*(W/2 + .02), belt + .02, f - .2); // rétros
+  // détails : montants entre les vitres, baguette chromée, passages de roue, poignées, plaques, grille
+  const mz = ((f - ws) + (r0 + rw))/2;
+  for (const sd of [-1, 1]){
+    box(parent, .05, roof - belt, .1, paint(o.roofColor || color), sd*cw/2, (belt + roof)/2, mz);                 // montant central
+    box(parent, .02, .025, (f - r0) - .1, CHROME, sd*(cw/2 + .02), belt + .03, (f + r0)/2);                        // baguette chromée
+    for (const z of [mz + .35, mz - .55]) box(parent, .03, .035, .16, CHROME, sd*(W/2 - .02), belt - .12, z);      // poignées
+    const r = o.r ?? .34, wz = L/2 - r*2.2;
+    for (const z of [wz, -wz]){
+      const arch = new THREE.Mesh(archGeo(r), DARK); arch.position.set(sd*(W/2 - .03), r, z); parent.add(arch);
+    }
+  }
+  plate(parent, 0, cl + .2, L/2 + .09); plate(parent, 0, belt - .38, -L/2 - .09, true);
+  for (let k = 0; k < 3; k++) box(parent, W*.46, .018, .02, CHROME, 0, belt - .32 + k*.06, L/2 + .045);           // barres de calandre
   return {f, ws, belt, roof, wid:W, len:L, color, hide:[body, cab, rm]};
+}
+const archCache = new Map();
+function archGeo(r){
+  let g = archCache.get(r);
+  if (!g){ g = new THREE.TorusGeometry(r + .07, .055, 6, 14, Math.PI); g.rotateY(Math.PI/2); g.userData.shared = true; archCache.set(r, g); }
+  return g;
+}
+let plateMat = null;
+function plate(parent, x, y, z, rear){
+  if (!plateMat){
+    const c = document.createElement('canvas'); c.width = 256; c.height = 56; const g = c.getContext('2d');
+    g.fillStyle = '#f4f4f0'; g.fillRect(0, 0, 256, 56); g.strokeStyle = '#222'; g.lineWidth = 3; g.strokeRect(3, 3, 250, 50);
+    g.fillStyle = '#1b1b1b'; g.font = 'bold 34px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GE 482 157', 128, 30);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    plateMat = new THREE.MeshStandardMaterial({map:t, roughness:.4});
+  }
+  const m = box(parent, .52, .11, .015, plateMat, x, y, z); if (rear) m.rotation.y = Math.PI; return m;
 }
 function carWheels(v, g, o){
   const r = o.r ?? .34, wz = o.wz ?? o.len/2 - r*2.2, wx = o.wid/2 - .14;

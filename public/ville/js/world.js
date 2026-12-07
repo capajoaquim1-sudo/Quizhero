@@ -249,7 +249,7 @@ function poiFrom(tags){
 
 /* -------------------------------------------------------------------- */
 function parseOSM(json, ti = 0, tj = 0){
-  const out = {buildings:[], roads:[], areas:[], trees:[], pois:[], crossings:[], signals:[], ids:[]};
+  const out = {buildings:[], roads:[], areas:[], trees:[], pois:[], crossings:[], signals:[], ids:[], furn:[], osmLamps:[]};
   const tints = TINTS[cityTints(state.place.id)];
   const roofTiles = ['lisbonne','porto','rome','madrid','barcelone','monaco','istanbul'].includes(state.place.id);
   const take = uid => { if (loadedIds.has(uid) || cityIds.has(uid)) return false; loadedIds.add(uid); out.ids.push(uid); return true; };
@@ -296,6 +296,11 @@ function parseOSM(json, ti = 0, tj = 0){
       if (tags.natural === 'tree') out.trees.push(x, z);
       else if (tags.highway === 'crossing') out.crossings.push(x, z);
       else if (tags.highway === 'traffic_signals') out.signals.push(x, z);
+      else if (tags.highway === 'street_lamp') out.osmLamps.push(x, z);
+      else if (tags.highway === 'bus_stop'){ out.furn.push({t:'bus', x, z}); if (tags.name) out.pois.push({icon:'🚏', name:tags.name, prio:2, x, z, y:3.6}); }
+      else if (tags.highway === 'stop' || tags.highway === 'give_way') out.furn.push({t: tags.highway === 'stop' ? 'stop' : 'give', x, z, back: tags.direction === 'backward'});
+      const FT = {bench:'bench', waste_basket:'bin', post_box:'post', fountain:'fountain', drinking_water:'tap'}[tags.amenity];
+      if (FT) out.furn.push({t:FT, x, z});
       const p = poiFrom(tags); if (p) out.pois.push({...p, x, z, y:5});
       continue;
     }
@@ -331,7 +336,7 @@ function parseOSM(json, ti = 0, tj = 0){
         else if (am && /school|kindergarten|university|college|hospital/.test(am) || l === 'schoolyard' || l === 'stadium') kind = 'campus';
         else if (lu === 'cemetery') kind = 'cemetery';
         const bb = bboxOf(ring);
-        out.areas.push({ring, kind, ...bb, area:Math.abs(ringArea(ring))});
+        out.areas.push({ring, kind, ...bb, area:Math.abs(ringArea(ring)), parkType:tags.parking});
         const p = poiFrom(tags); if (p && kind !== 'parking'){ const [cx, cz] = centroid(ring); out.pois.push({...p, x:cx, z:cz, y:6}); }
       }
     } else if (el.type === 'relation' && tags.building && el.members){
@@ -353,7 +358,7 @@ const lerpN = (a, b, t) => a + (b - a)*t;
 // Ville imaginaire si OpenStreetMap n'est pas joignable
 function fallbackData(i, j){
   const rnd = mulberry(hash32(i*7919 + j*104729 + 17));
-  const out = {buildings:[], roads:[], areas:[], trees:[], pois:[], crossings:[], signals:[], ids:[]};
+  const out = {buildings:[], roads:[], areas:[], trees:[], pois:[], crossings:[], signals:[], ids:[], furn:[], osmLamps:[]};
   const x0 = i*T - T/2, z0 = j*T - T/2, B = 100, RW = 12;
   for (let x = Math.ceil(x0/B)*B; x < x0 + T; x += B){ const pts = []; for (let z = z0; z <= z0 + T + .01; z += B/2) pts.push(x, z); out.roads.push({pts, w:RW, kind:'secondary', drive:true, sidewalk:true}); }
   for (let z = Math.ceil(z0/B)*B; z < z0 + T; z += B){ const pts = []; for (let x = x0; x <= x0 + T + .01; x += B/2) pts.push(x, z); out.roads.push({pts, w:RW, kind:'secondary', drive:true, sidewalk:true}); }
@@ -406,7 +411,7 @@ function tileQuery(i, j){
   return `[out:json][timeout:25];(way["building"]${b};relation["building"]${b};way["highway"]${b};` +
     `way["leisure"~"^(park|garden|pitch|playground|schoolyard|stadium)$"]${b};way["landuse"~"^(grass|forest|meadow|recreation_ground|village_green|cemetery)$"]${b};` +
     `way["natural"~"^(water|wood|scrub|tree_row)$"]${b};way["waterway"="riverbank"]${b};way["amenity"~"^(school|kindergarten|university|college|hospital|parking)$"]${b};` +
-    `node["natural"="tree"]${b};node["highway"~"^(crossing|traffic_signals)$"]${b};node["name"]["amenity"]${b};node["name"]["tourism"]${b};node["railway"="station"]${b};);out geom qt;`;
+    `node["natural"="tree"]${b};node["highway"~"^(crossing|traffic_signals|bus_stop|stop|give_way|street_lamp)$"]${b};node["amenity"~"^(bench|waste_basket|post_box|fountain|drinking_water)$"]${b};node["name"]["amenity"]${b};node["name"]["tourism"]${b};node["railway"="station"]${b};);out geom qt;`;
 }
 
 /* ======================= construction des maillages ======================= */
@@ -692,6 +697,12 @@ function buildTile(d, i, j){
     const G = ['grass', 'wood', 'pitch', 'cemetery'].includes(a.kind) ? grass : ground;
     for (const [x, yy, z] of f) G.flat([all[x].x, y, all[x].y], [all[yy].x, y, all[yy].y], [all[z].x, y, all[z].y], c, .12);
   }
+  // places de parking peintes (et voitures garées dedans)
+  d.parked = [];
+  for (const a of d.areas){
+    if (a.kind !== 'parking' || /underground|multi-storey|rooftop/.test(a.parkType || '')) continue;
+    parkingBays(a, d, marks, white, rnd);
+  }
   // jardin (pelouse) autour de chaque maison
   for (const b of d.buildings){
     if (!b.isHouse) continue;
@@ -758,6 +769,15 @@ function buildTile(d, i, j){
       acc -= L;
     }
   }
+  if ((d.osmLamps || []).length >= 12){
+    // OpenStreetMap connaît les vrais lampadaires : on les met à leur vraie place
+    lamps.length = 0;
+    for (let k = 0; k < d.osmLamps.length; k += 2){
+      const x = d.osmLamps[k], z = d.osmLamps[k+1], s = nearestSeg(driveRoads, x, z, 25);
+      let nx = 0, nz = 1; if (s && s.d > .5){ nx = (x - s.x)/s.d; nz = (z - s.z)/s.d; }
+      if (!insideBuilding(x, z, d.buildings)) lamps.push([x, z, 0, nx, nz]);
+    }
+  }
   d.lamps = lamps;
   if (lamps.length){
     const n = lamps.length, pole = new THREE.InstancedMesh(LAMP_GEO.pole, M.metal, n), head = new THREE.InstancedMesh(LAMP_GEO.head, M.lampHead, n);
@@ -799,7 +819,123 @@ function buildTile(d, i, j){
     });
     pole.castShadow = true; group.add(pole, box, bulbs);
   }
+  buildFurniture(d, group, driveRoads);
   return group;
+}
+
+/* ---------- objets de rue : arrêts de bus, panneaux, bancs, fontaines, voitures garées ---------- */
+let FM = null;
+function furnMats(){
+  if (FM) return FM;
+  const tex = draw => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); draw(g); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const sign = draw => new THREE.MeshStandardMaterial({map:tex(draw), alphaTest:.5, roughness:.45, side:THREE.DoubleSide});
+  const poly = (g, n, r, rot, fill) => { g.beginPath(); for (let k = 0; k < n; k++){ const a = rot + k/n*Math.PI*2; g.lineTo(64 + Math.cos(a)*r, 64 + Math.sin(a)*r); } g.closePath(); g.fillStyle = fill; g.fill(); };
+  FM = {
+    stop: sign(g => { poly(g, 8, 62, Math.PI/8, '#fff'); poly(g, 8, 55, Math.PI/8, '#c8102e'); g.fillStyle = '#fff'; g.font = 'bold 33px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('STOP', 64, 66); }),
+    give: sign(g => { poly(g, 3, 66, Math.PI/2, '#c8102e'); poly(g, 3, 44, Math.PI/2, '#fff'); }),
+    bus: sign(g => { g.fillStyle = '#f6d32d'; g.fillRect(10, 10, 108, 108); g.strokeStyle = '#1f7a3a'; g.lineWidth = 7; g.strokeRect(13, 13, 102, 102); g.fillStyle = '#1f7a3a'; g.font = 'bold 74px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('H', 64, 68); }),
+    glass: new THREE.MeshStandardMaterial({color:'#9fb8c4', transparent:true, opacity:.32, roughness:.05, metalness:.1, depthWrite:false}),
+    frame: new THREE.MeshStandardMaterial({color:'#3d4247', metalness:.7, roughness:.4}),
+    wood: new THREE.MeshStandardMaterial({color:'#8a5a34', roughness:.8}),
+    stone: new THREE.MeshStandardMaterial({color:'#bdb6a8', roughness:.9}),
+    yellow: new THREE.MeshStandardMaterial({color:'#e8b818', roughness:.5}),
+    green: new THREE.MeshStandardMaterial({color:'#2f4a3a', roughness:.6, metalness:.3}),
+    car: new THREE.MeshStandardMaterial({vertexColors:true, roughness:.35, metalness:.4}),
+  };
+  return FM;
+}
+// voiture garée simple (une seule géométrie, la couleur vient de chaque instance)
+const PARKED_GEO = (() => {
+  const parts = [];
+  const add = (g, c, x, y, z) => { g.translate(x, y, z); const n = g.attributes.position.count, cl = new Float32Array(n*3); for (let k = 0; k < n; k++){ cl[3*k] = c[0]; cl[3*k+1] = c[1]; cl[3*k+2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); g.deleteAttribute('uv'); parts.push(g.toNonIndexed()); };
+  add(new THREE.BoxGeometry(1.78, .62, 4.3), [1, 1, 1], 0, .62, 0);
+  add(new THREE.BoxGeometry(1.62, .5, 2.3), [.09, .1, .12], 0, 1.17, -.2);
+  add(new THREE.BoxGeometry(1.6, .06, 2.1), [1, 1, 1], 0, 1.45, -.2);
+  for (const sx of [-.82, .82]) for (const sz of [-1.35, 1.35]){ const w = new THREE.CylinderGeometry(.33, .33, .22, 14); w.rotateZ(Math.PI/2); add(w, [.05, .05, .05], sx, .33, sz); }
+  for (const sx of [-.6, .6]){ add(new THREE.BoxGeometry(.32, .12, .04), [1, .95, .8], sx, .78, 2.16); add(new THREE.BoxGeometry(.32, .12, .04), [.6, .05, .05], sx, .78, -2.16); }
+  add(new THREE.BoxGeometry(.52, .12, .03), [.95, .95, .95], 0, .5, 2.17); add(new THREE.BoxGeometry(.52, .12, .03), [.95, .95, .95], 0, .5, -2.17);
+  return mergeGeometries(parts);
+})();
+const PARK_COLORS = ['#f2f2f2', '#f2f2f2', '#111214', '#111214', '#8d939a', '#5e646b', '#1f3e73', '#7a1414', '#2d4a3a', '#c9c1b0', '#0f2a4a', '#b8b8b8'];
+function parkingBays(a, d, marks, white, rnd){
+  const ob = obb(a.ring); if (!ob) return;
+  let {dx, dz, a:u0, b:u1, c:v0, d:v1} = ob;
+  if (v1 - v0 > u1 - u0){ [dx, dz] = [-dz, dx]; const t0 = u0, t1 = u1; u0 = v0; u1 = v1; v0 = -t1; v1 = -t0; }   // les rangées suivent le grand côté
+  const W = (u, v) => [u*dx - v*dz, v*dx + u*dz];
+  const inside = (u, v) => { const [x, z] = W(u, v); return pointInPoly(x, z, a.ring) && !insideBuilding(x, z, d.buildings); };
+  const line = (ua, va, ub, vb) => {
+    const [ax, az] = W(ua, va), [bx, bz] = W(ub, vb), L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az)/L*.06, nz = (bx - ax)/L*.06;
+    marks.flat([ax + nx, .072, az + nz], [bx + nx, .072, bz + nz], [bx - nx, .072, bz - nz], white); marks.flat([ax + nx, .072, az + nz], [bx - nx, .072, bz - nz], [ax - nx, .072, az - nz], white);
+  };
+  let bays = 0;
+  const row = (v, facing) => {
+    for (let u = u0 + .8; u + 2.5 <= u1 - .5 && bays < 160; u += 2.5){
+      if (!inside(u, v) || !inside(u, v + 5) || !inside(u + 2.5, v) || !inside(u + 2.5, v + 5)) continue;
+      line(u, v, u, v + 5); line(u + 2.5, v, u + 2.5, v + 5); bays++;
+      if (d.parked.length < 70 && rnd() < .6){
+        const [cx, cz] = W(u + 1.25, v + 2.5), [vx, vz] = W(0, facing);
+        d.parked.push({x:cx, z:cz, h:Math.atan2(vx, vz), c:PARK_COLORS[Math.floor(rnd()*PARK_COLORS.length)]});
+      }
+    }
+  };
+  // rangée (5 m) · allée (6 m) · rangée (5 m), puis on recommence dos à dos
+  for (let v = v0 + .6; v + 5 <= v1 - .3; v += 16){ row(v, 1); if (v + 16 <= v1 - .3) row(v + 11, -1); }
+}
+function buildFurniture(d, group, driveRoads){
+  const F = furnMats(), parts = {}, M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3();
+  const put = (key, geo, x, y, z, ang, sx = 1, sy = 1, sz = 1) => { Q.setFromAxisAngle(UPV, ang); M4.compose(P.set(x, y, z), Q, S.set(sx, sy, sz)); const g = geo.clone(); g.applyMatrix4(M4); (parts[key] ??= []).push(g); };
+  const B = (w, h, l) => new THREE.BoxGeometry(w, h, l), C = (r, h, n = 12) => new THREE.CylinderGeometry(r, r, h, n);
+  const local = (x, z, ang, lx, lz) => [x + lx*Math.cos(ang) + lz*Math.sin(ang), z - lx*Math.sin(ang) + lz*Math.cos(ang)];
+  const block = (x, z, ang, w, l) => { const r = []; for (const [a, b] of [[-w/2, -l/2], [w/2, -l/2], [w/2, l/2], [-w/2, l/2]]) r.push(...local(x, z, ang, a, b)); d.obstacles.push(r); };
+  d.obstacles = [];
+  for (const f of d.furn || []){
+    const s = nearestSeg(driveRoads, f.x, f.z, 25);
+    if (f.t === 'bus'){
+      // abribus au bord du trottoir, ouvert vers la route
+      if (!s) continue;
+      let sd = Math.sign((f.x - s.x)*(-s.dz) + (f.z - s.z)*s.dx) || 1;
+      const off = s.rd.w/2 + 1.9, x = s.x - s.dz*off*sd, z = s.z + s.dx*off*sd;
+      if (insideBuilding(x, z, d.buildings)) continue;
+      const ang = Math.atan2(s.dz*sd, -s.dx*sd);       // +z local = vers la route
+      const at = (lx, lz) => local(x, z, ang, lx, lz);
+      let [px, pz] = at(0, -.7); put('glass', B(3.4, 2.1, .03), px, 1.15, pz, ang);
+      for (const sx of [-1.7, 1.7]){ [px, pz] = at(sx, -.15); put('glass', B(.03, 2.1, 1.1), px, 1.15, pz, ang); }
+      for (const [sx, sz] of [[-1.72, -.72], [1.72, -.72], [-1.72, .4], [1.72, .4]]){ [px, pz] = at(sx, sz); put('frame', B(.07, 2.3, .07), px, 1.15, pz, ang); }
+      [px, pz] = at(0, -.15); put('frame', B(3.6, .1, 1.5), px, 2.32, pz, ang);
+      [px, pz] = at(0, -.45); put('wood', B(2.2, .06, .4), px, .48, pz, ang);
+      [px, pz] = at(2.4, .45); put('frame', C(.04, 2.9), px, 1.45, pz, ang); put('bus', new THREE.PlaneGeometry(.55, .55), px, 2.65, pz, ang + Math.PI/2);
+      block(x, z, ang, 3.6, 1.6);
+    } else if (f.t === 'stop' || f.t === 'give'){
+      if (!s) continue;
+      const sd = f.back ? -1 : 1, fx = s.dx*sd, fz = s.dz*sd, rx = -fz*(state.driveLeft ? -1 : 1), rz = fx*(state.driveLeft ? -1 : 1);
+      const x = f.x + rx*(s.rd.w/2 + .8) - (s.x - f.x)*0, z = f.z + rz*(s.rd.w/2 + .8);
+      put('frame', C(.035, 2.3), x, 1.15, z, 0);
+      put(f.t, new THREE.PlaneGeometry(.75, .75), x, 2.15, z, Math.atan2(-fx, -fz));
+    } else if (f.t === 'bench'){
+      const ang = s ? Math.atan2(-(s.x - f.x), -(s.z - f.z)) + Math.PI : 0;
+      put('wood', B(1.7, .06, .42), f.x, .45, f.z, ang);
+      const [bx, bz] = local(f.x, f.z, ang, 0, -.2); put('wood', B(1.7, .4, .05), bx, .72, bz, ang);
+      for (const sx of [-.7, .7]){ const [lx, lz] = local(f.x, f.z, ang, sx, 0); put('frame', B(.06, .45, .4), lx, .22, lz, ang); }
+    } else if (f.t === 'bin'){ put('green', C(.24, .85, 10), f.x, .42, f.z, 0);
+    } else if (f.t === 'post'){ put('yellow', B(.45, .55, .32), f.x, 1.0, f.z, 0); put('frame', C(.04, .75), f.x, .37, f.z, 0);
+    } else if (f.t === 'fountain'){
+      put('stone', C(1.8, .55, 16), f.x, .27, f.z, 0); put('stone', C(.22, 1.6, 10), f.x, .8, f.z, 0); put('stone', C(.55, .14, 12), f.x, 1.55, f.z, 0);
+      const w = new THREE.CircleGeometry(1.65, 16); w.rotateX(-Math.PI/2); w.translate(f.x, .5, f.z); (parts.water ??= []).push(w);
+      block(f.x, f.z, 0, 3.4, 3.4);
+    } else if (f.t === 'tap'){ put('stone', C(.2, 1.0, 10), f.x, .5, f.z, 0); }
+  }
+  for (const k in parts){
+    const geos = parts[k].map(g => g.index ? g.toNonIndexed() : g);
+    for (const g of geos) for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
+    const merged = mergeGeometries(geos); if (!merged) continue;
+    const m = new THREE.Mesh(merged, k === 'water' ? MAT.water : F[k]); m.castShadow = k !== 'glass' && k !== 'water'; m.receiveShadow = true; group.add(m);
+  }
+  // voitures garées (instances)
+  if (d.parked.length){
+    const im = new THREE.InstancedMesh(PARKED_GEO, F.car, d.parked.length), cc = new THREE.Color();
+    d.parked.forEach((c, k) => { Q.setFromAxisAngle(UPV, c.h); M4.compose(P.set(c.x, 0, c.z), Q, S.set(1, 1, 1)); im.setMatrixAt(k, M4); im.setColorAt(k, cc.set(c.c)); block(c.x, c.z, c.h, 1.85, 4.35); });
+    im.castShadow = true; im.receiveShadow = true; group.add(im);
+  }
 }
 const UPV = new THREE.Vector3(0, 1, 0);
 const tk = (i, j) => tileKey(i, j);
@@ -903,6 +1039,7 @@ function installTile(key, i, j, d, fake){
   // petits obstacles : troncs et lampadaires
   for (let k = 0; k < (d.treeList || []).length; k += 2){ const x = d.treeList[k], z = d.treeList[k+1], s = .25;
     gridAdd({ring:[x-s,z-s, x+s,z-s, x+s,z+s, x-s,z+s], minx:x-s, maxx:x+s, minz:z-s, maxz:z+s, tile:key, small:true}); }
+  for (const r of d.obstacles || []){ const bb = bboxOf(r); gridAdd({ring:r, ...bb, tile:key, small:true}); }
   for (const [x, z] of d.lamps || []){ const s = .15; gridAdd({ring:[x-s,z-s, x+s,z-s, x+s,z+s, x-s,z+s], minx:x-s, maxx:x+s, minz:z-s, maxz:z+s, tile:key, small:true}); }
   // réseau routier pour les PNJ
   for (const rd of d.roads){
