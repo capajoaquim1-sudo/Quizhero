@@ -374,7 +374,25 @@ function spawnAt(x, z, preferRoad = true){
   [x, z] = freeSpot(x, z, h);
   Object.assign(player, {x, z, h, v:0, steer:0, camH:h});
   if (photo.ready){ const gy = lowestAround(x, z); if (gy !== null) player.y = gy; }
+  player.yRoad = player.y;
   placeTrain(); snapCamera();
+}
+// Sol lisse en mode photo : on mesure sous les 4 roues, au centre et un peu devant,
+// on garde la surface la plus basse (la route, pas les voitures garées, bordures ou arbres pris dans la photo),
+// puis on limite la pente et on lisse, pour rouler sans bosses.
+function smoothGround(dt){
+  const sp = state.vehicle, c = Math.cos(player.h), s = Math.sin(player.h), hl = sp.len*.42, hw = sp.wid*.42;
+  let lo = null;
+  for (const [lx, lz] of [[0, 0], [-hw, hl], [hw, hl], [-hw, -hl], [hw, -hl], [0, hl + 2]]){
+    const h = groundAt(player.x + lx*c + lz*s, player.z - lx*s + lz*c, player.yRoad ?? player.y, true);
+    if (typeof h === 'number' && (lo === null || h < lo)) lo = h;
+  }
+  if (lo === null) return false;
+  if (player.yRoad === undefined || player.yRoad === null) player.yRoad = lo;
+  const moved = Math.abs(player.v)*dt, up = .2*moved + .25*dt, down = Math.max(.3*moved + .5*dt, 4*dt);
+  player.yRoad += clamp(lo - player.yRoad, -down, up);
+  player.y += (player.yRoad - player.y)*Math.min(1, dt*8);
+  return true;
 }
 function backToRoad(){ const r = nearestRoad(player.x, player.z, 800); if (r){ player.h = r.h; spawnAt(r.x, r.z, false); toast('🛣️ Retour sur la route'); } }
 
@@ -610,12 +628,10 @@ function loop(now){
   if (!state.running){ render(); return; }
   physics(dt);
   updatePhoto();
-  if (photo.ready && !state.photoReady){ photo.readyAt = now; state.photoLostWarned = false; const h = lowestAround(player.x, player.z); if (typeof h === 'number') player.y = h; snapCamera(); toast('📸 Vrais bâtiments en 3D chargés !', 3000); }
+  if (photo.ready && !state.photoReady){ photo.readyAt = now; state.photoLostWarned = false; const h = lowestAround(player.x, player.z); if (typeof h === 'number') player.y = player.yRoad = h; snapCamera(); toast('📸 Vrais bâtiments en 3D chargés !', 3000); }
   state.photoReady = photo.ready;
-  if (photo.ready){
-    const h = groundAt(player.x, player.z, player.y, true);
-    if (typeof h === 'number'){ player.y += (h - player.y)*Math.min(1, dt*10); state.photoHit = now; }
-  } else player.y = 0;
+  if (photo.ready){ if (smoothGround(dt)) state.photoHit = now; }
+  else player.y = 0;
   // la ville dessinée n'est cachée que si le sol en photo est vraiment là sous la voiture
   const photoShown = photo.ready && now - (state.photoHit || 0) < 2500 && photo.tiles && photo.tiles.visibleTiles.size >= 1;
   setOsmVisible(!photoShown);

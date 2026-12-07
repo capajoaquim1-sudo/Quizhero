@@ -54,7 +54,8 @@ function groundY(a, dt){
   if (h === undefined) return;            // pas de budget ce tour-ci
   a.gT = .35 + rnd()*.2;
   if (h === null){ if (!state.photoReady) a.y = 0; return; }
-  a.y = Math.abs(h - a.y) > 6 ? h : a.y + (h - a.y)*.6;
+  // pas de saut sur les bosses de la photo : on monte doucement, on descend un peu plus vite
+  a.y = Math.abs(h - a.y) > 6 ? h : a.y + clamp(h - a.y, -.5, .25);
 }
 
 /* ------------------------------ voitures ------------------------------ */
