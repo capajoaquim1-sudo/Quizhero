@@ -1,7 +1,7 @@
 // Modèles 3D des véhicules (joueur et PNJ)
 import * as THREE from 'three';
-import { scene } from './core.js';
-import { getTextures } from './textures.js';
+import { scene } from './core.js?v=25';
+import { getTextures } from './textures.js?v=25';
 let blobMat = null;
 function blob(parent, len, wid){
   blobMat ??= new THREE.MeshBasicMaterial({map:getTextures().blob, transparent:true, depthWrite:false, opacity:.7, polygonOffset:true, polygonOffsetFactor:-6, polygonOffsetUnits:-6});

@@ -1,6 +1,6 @@
 // Textures procédurales (dessinées par le code) : façades PBR, toits, sols
 import * as THREE from 'three';
-import { mulberry } from './core.js';
+import { mulberry } from './core.js?v=25';
 
 const S = 512, C = 128;           // 4 travées x 4 étages par texture
 function cv(w = S, h = S){ const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
@@ -107,15 +107,6 @@ function facade(style){
       g.fillStyle = '#d9d2c5'; g.fillRect(0, S - 22, S, 22); gr.fillStyle = '#d2d2d2'; gr.fillRect(0, S - 22, S, 22);   // soubassement
       for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++){
         const x = fx*C + 40, y = fy*C + 24;
-        if (fx === 1 && fy === 3){
-          g.fillStyle = '#cfc6b6'; g.fillRect(x - 8, y - 2, 64, 108);
-          const dg = g.createLinearGradient(x, 0, x + 48, 0); dg.addColorStop(0, '#5b3a24'); dg.addColorStop(1, '#7a5134');
-          g.fillStyle = dg; g.fillRect(x, y + 4, 48, 100);
-          g.strokeStyle = '#3f2818'; g.lineWidth = 2; g.strokeRect(x + 6, y + 12, 36, 36); g.strokeRect(x + 6, y + 56, 36, 40);
-          g.fillStyle = '#c9a646'; g.fillRect(x + 38, y + 56, 5, 5);
-          gr.fillStyle = '#9a9a9a'; gr.fillRect(x, y + 4, 48, 100);
-          continue;
-        }
         win(x, y, 48, 66, {frameCol:'#ffffff', sill:'#cfc9bd', frame:4});
         const sh = ['#3f5f46', '#6b4a32', '#55606b', '#8b8b85', '#7d2f2a'][(fx*7 + fy*3 + 1) % 5];
         if ((fx + fy*2) % 3 !== 2){
@@ -133,7 +124,6 @@ function facade(style){
       gr.fillStyle = '#c8c8c8'; for (let y = 0; y < 384; y += 9) gr.fillRect(0, y + 8, S, 1);
       for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++){
         const x = fx*C + 40, y = fy*C + 24;
-        if (fx === 1 && fy === 3){ g.fillStyle = '#6a4428'; g.fillRect(x, y + 4, 48, 100); g.fillStyle = '#c9a646'; g.fillRect(x + 38, y + 56, 5, 5); gr.fillStyle = '#9a9a9a'; gr.fillRect(x, y + 4, 48, 100); continue; }
         win(x, y, 48, 62, {frameCol:'#f6f1e6', sill:'#8a5a34', frame:4});
         const sh = fx % 2 ? '#8b2b24' : '#2f5a3a';
         for (const sx of [x - 24, x + 52]){ g.fillStyle = sh; g.fillRect(sx, y - 2, 20, 66); g.fillStyle = '#fff4'; g.fillRect(sx + 4, y + 20, 12, 3); }

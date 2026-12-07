@@ -1,6 +1,6 @@
 // Météo : le vrai temps qu'il fait dans la ville (Open-Meteo), pluie, neige, ciel couvert, brouillard, routes mouillées
 import * as THREE from 'three';
-import { scene, state, U, clamp, isTouch } from './core.js';
+import { scene, state, U, clamp, isTouch } from './core.js?v=25';
 
 export const W = {mode:0, real:null, cover:.2, rain:0, snow:0, fog:0, wet:0, storm:0, snowAcc:0, t:{cover:.2, rain:0, snow:0, fog:0}};
 export const WX_MODES = ['Météo réelle', 'Grand soleil', 'Pluie', 'Neige', 'Brouillard'];
