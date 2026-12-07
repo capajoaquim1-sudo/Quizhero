@@ -1,6 +1,6 @@
 // Textures procédurales (dessinées par le code) : façades PBR, toits, sols
 import * as THREE from 'three';
-import { mulberry } from './core.js?v=25';
+import { mulberry } from './core.js?v=26';
 
 const S = 512, C = 128;           // 4 travées x 4 étages par texture
 function cv(w = S, h = S){ const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }

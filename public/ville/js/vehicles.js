@@ -1,7 +1,8 @@
 // Modèles 3D des véhicules (joueur et PNJ)
 import * as THREE from 'three';
-import { scene } from './core.js?v=25';
-import { getTextures } from './textures.js?v=25';
+import { scene } from './core.js?v=26';
+import { getTextures } from './textures.js?v=26';
+import { buildInterior } from './interior.js?v=26';
 let blobMat = null;
 function blob(parent, len, wid){
   blobMat ??= new THREE.MeshBasicMaterial({map:getTextures().blob, transparent:true, depthWrite:false, opacity:.7, polygonOffset:true, polygonOffsetFactor:-6, polygonOffsetUnits:-6});
@@ -31,6 +32,8 @@ export function paint(c){
 }
 const S = c => { let m = stdCache.get(c); if (!m){ m = new THREE.MeshStandardMaterial({color:c, roughness:.7}); stdCache.set(c, m); } return m; };
 const GLASS = new THREE.MeshPhysicalMaterial({color:'#0e1720', metalness:.3, roughness:.04, envMapIntensity:1.8, clearcoat:1});
+// vitres du joueur : transparentes, on voit le conducteur et les passagers depuis dehors
+const PGLASS = new THREE.MeshPhysicalMaterial({color:'#1c2a36', metalness:.2, roughness:.03, envMapIntensity:1.6, clearcoat:1, transparent:true, opacity:.4, depthWrite:false});
 const CHROME = new THREE.MeshStandardMaterial({color:'#e4e8ec', metalness:1, roughness:.18});
 const TYRE = new THREE.MeshStandardMaterial({color:'#151515', roughness:.9});
 const RIM = new THREE.MeshStandardMaterial({color:'#b8bec6', metalness:.9, roughness:.25});
@@ -76,6 +79,7 @@ function profileBody(parent, o){
   sh.moveTo(L/2, cl + .1);
   sh.lineTo(L/2, belt - .22); sh.quadraticCurveTo(L/2, belt - .05, L/2 - .3, belt - .02);
   sh.lineTo(L/2 - hood, belt);
+  if (o.open){ const ny = Math.max(cl + .06, .22); sh.lineTo(L/2 - hood, ny); sh.lineTo(-L/2 + trunk, ny); }   // creux de l'habitacle
   sh.lineTo(-L/2 + trunk, belt);
   sh.lineTo(-L/2 + .15, belt - .04); sh.quadraticCurveTo(-L/2, belt - .08, -L/2, belt - .3);
   sh.lineTo(-L/2, cl + .1); sh.quadraticCurveTo(-L/2, cl, -L/2 + .2, cl);
@@ -89,7 +93,8 @@ function profileBody(parent, o){
   const cw = W*.86;
   const cg = new THREE.ExtrudeGeometry(c, {depth:cw, bevelEnabled:true, bevelThickness:.04, bevelSize:.04, bevelSegments:2});
   cg.rotateY(-Math.PI/2); cg.translate(cw/2, 0, 0);
-  const cab = new THREE.Mesh(cg, GLASS); cab.castShadow = true; parent.add(cab);
+  const cab = new THREE.Mesh(cg, o.open ? PGLASS : GLASS); cab.castShadow = !o.open; parent.add(cab);
+  if (o.open) for (const sd of [-1, 1]) box(parent, .07, belt - cl - .1, f - r0 + .02, paint(color), sd*(W/2 - .03), (belt + cl + .1)/2, (f + r0)/2);   // flancs des portières
   const rg = new THREE.BoxGeometry(cw*.98, .06, (f - ws) - (r0 + rw) + .1); rg.translate(0, roof + .04, ((f - ws) + (r0 + rw))/2);
   const rm = new THREE.Mesh(rg, paint(o.roofColor || color)); rm.castShadow = true; parent.add(rm);
   box(parent, W*.98, .12, .12, CHROME, 0, cl + .35, L/2 + .02);      // pare-chocs
@@ -109,7 +114,7 @@ function profileBody(parent, o){
   }
   plate(parent, 0, cl + .2, L/2 + .09); plate(parent, 0, belt - .38, -L/2 - .09, true);
   for (let k = 0; k < 3; k++) box(parent, W*.46, .018, .02, CHROME, 0, belt - .32 + k*.06, L/2 + .045);           // barres de calandre
-  return {f, ws, belt, roof, wid:W, len:L, color, hide:[body, cab, rm]};
+  return {f, ws, belt, roof, wid:W, len:L, color, r0, rw, cl, cw, open:!!o.open, hide: o.open ? [cab, rm] : [body, cab, rm]};
 }
 const archCache = new Map();
 function archGeo(r){
@@ -142,21 +147,21 @@ export function buildVehicle(spec){
   const v = {spec, root:new THREE.Group(), wheels:[], wagons:[], flash:[]};
   const g = v.root;
   switch (spec.id){
-    case 'car': v.prof = profileBody(g, {len:4.5, wid:1.85, color:'#1f5fbf'}); carWheels(v, g, {len:4.5, wid:1.85}); lightsOn(v, g, 1.85, 4.5, .85); break;
+    case 'car': v.prof = profileBody(g, {len:4.5, wid:1.85, color:'#1f5fbf', open:true}); carWheels(v, g, {len:4.5, wid:1.85}); lightsOn(v, g, 1.85, 4.5, .85); break;
     case 'sport':
-      v.prof = profileBody(g, {len:4.5, wid:1.95, color:'#d4141c', clear:.18, belt:.78, roof:1.15, hood:1.5, trunk:.7, ws:.95, rw:.9});
+      v.prof = profileBody(g, {len:4.5, wid:1.95, color:'#d4141c', clear:.18, belt:.78, roof:1.15, hood:1.5, trunk:.7, ws:.95, rw:.9, open:true});
       box(g, 1.9, .06, .35, DARK, 0, 1.05, -2.0); box(g, .08, .26, .08, DARK, -.7, .9, -2.0); box(g, .08, .26, .08, DARK, .7, .9, -2.0);
       carWheels(v, g, {len:4.5, wid:1.95, r:.34}); lightsOn(v, g, 1.95, 4.5, .62, .4); break;
-    case 'limo': v.prof = profileBody(g, {len:7.6, wid:2.0, color:'#0c0d10', hood:1.4, trunk:1.1, belt:1.02, roof:1.5});
+    case 'limo': v.prof = profileBody(g, {len:7.6, wid:2.0, color:'#0c0d10', hood:1.4, trunk:1.1, belt:1.02, roof:1.5, open:true});
       box(g, 2.04, .04, 7.0, CHROME, 0, .7, 0); carWheels(v, g, {len:7.6, wid:2.0, wz:2.75}); lightsOn(v, g, 2.0, 7.6, .85); break;
-    case 'taxi': v.prof = profileBody(g, {len:4.7, wid:1.85, color:'#f5c211'});
+    case 'taxi': v.prof = profileBody(g, {len:4.7, wid:1.85, color:'#f5c211', open:true});
       box(g, .7, .22, .3, new THREE.MeshStandardMaterial({color:'#fff', emissive:'#ffe680', emissiveIntensity:.8}), 0, 1.6, -.25);
       box(g, 1.88, .1, 2.4, DARK, 0, .75, -.1); carWheels(v, g, {len:4.7, wid:1.85}); lightsOn(v, g, 1.85, 4.7, .85); break;
-    case 'police': v.prof = profileBody(g, {len:4.8, wid:1.88, color:'#f4f6f8'});
+    case 'police': v.prof = profileBody(g, {len:4.8, wid:1.88, color:'#f4f6f8', open:true});
       box(g, 1.92, .32, 2.6, paint('#1c3aa6'), 0, .72, -.1);
       for (const [x, c] of [[-.35, '#ff2020'], [.35, '#2050ff']]){ const m = new THREE.MeshStandardMaterial({color:c, emissive:c, emissiveIntensity:.2}); box(g, .55, .14, .3, m, x, 1.58, -.25); v.flash.push(m); }
       carWheels(v, g, {len:4.8, wid:1.88}); lightsOn(v, g, 1.88, 4.8, .85); break;
-    case 'bus': buildBus(v, g, '#d8322a', 12, 2.55); break;
+    case 'bus': buildBus(v, g, '#d8322a', 12, 2.55, false, true); break;
     case 'truck': {
       const W = 2.5;
       box(g, W, 2.2, 2.4, paint('#1f6fc8'), 0, .5 + 1.1, 3.55); (v.hideInside ??= []).push(box(g, W*.9, .9, .05, GLASS, 0, 2.15, 4.76));
@@ -179,9 +184,10 @@ export function buildVehicle(spec){
       box(g, .5, .6, .38, S('#2b3f7a'), 0, 1.38, -.15);
       const head = new THREE.Mesh(new THREE.SphereGeometry(.2, 16, 12), paint('#f5c211')); head.position.set(0, 1.9, -.05); head.castShadow = true; g.add(head);
       box(g, .7, .05, .05, CHROME, 0, 1.25, .55); lightsOn(v, g, .35, 2.1, .95, .15);
-      v.wheels.push(wheel(g, .33, .14, 0, .75, true), wheel(g, .33, .16, 0, -.7, false)); v.lean = true; break; }
+      v.wheels.push(wheel(g, .33, .14, 0, .75, true), wheel(g, .33, .16, 0, -.7, false)); v.lean = true;
+      v.seats = [{x:0, y:1.13, z:-.62, rot:0, moto:true}]; break; }
     case 'tractor': {
-      box(g, 1.3, .9, 2.4, paint('#2f8f3a'), 0, 1.0, .6); box(g, 1.5, 1.3, 1.3, GLASS, 0, 2.05, -.75);
+      box(g, 1.3, .9, 2.4, paint('#2f8f3a'), 0, 1.0, .6); box(g, 1.5, 1.3, 1.3, PGLASS, 0, 2.05, -.75).castShadow = false;
       box(g, 1.6, .08, 1.4, paint('#2f8f3a'), 0, 2.75, -.75); box(g, .14, .9, .14, DARK, .4, 1.9, 1.3);
       lightsOn(v, g, 1.3, 3.8, 1.2, .25);
       for (const s of [-1, 1]) v.wheels.push(wheel(g, .45, .32, s*.85, 1.25, true), wheel(g, .82, .5, s*.9, -.9, false));
@@ -203,6 +209,7 @@ export function buildVehicle(spec){
         box(w, .2, .2, .6, DARK, 0, .5, L/2 + .3);
         const wh = []; for (const s of [-1, 1]) for (const z of [-1.1, 1.1]) wh.push(wheel(w, .36, .22, s*.95, z, false));
         scene.add(w); v.wagons.push({g:w, L, F:{x:0, z:0}, R:{x:0, z:0}, wheels:wh});
+        for (const b of [-1, 1]) for (const x of [-.5, .5]) (v.seats ??= []).push({x, y:1.5, z:b*.8 + .05, rot:0, wagon:v.wagons.length - 1});
       }
       break; }
   }
@@ -212,12 +219,32 @@ export function buildVehicle(spec){
   scene.add(g);
   return v;
 }
-function buildBus(v, g, color, L, W, shared = false){
-  box(g, W, 2.55, L, paint(color), 0, .35 + 1.28, 0);
-  box(g, W + .03, 1.0, L - 1.8, GLASS, 0, 2.15, -.3);
-  (v.hideInside ??= []).push(box(g, W - .1, 1.25, .06, GLASS, 0, 2.0, L/2));
+export const BUS_DOORS = L => [[L/2 - 1.05, 1.25], [0, 1.35]];
+function buildBus(v, g, color, L, W, shared = false, open = false){
+  if (!open){
+    box(g, W, 2.55, L, paint(color), 0, .35 + 1.28, 0);
+    box(g, W + .03, 1.0, L - 1.8, GLASS, 0, 2.15, -.3);
+    box(g, W + .04, .16, L, S('#f2f2f2'), 0, 1.38, 0);
+  } else {
+    // caisse creuse : on voit les passagers par les vitres, les portes s'ouvrent pour de vrai
+    const pm = paint(color), ds = isLeft() ? 1 : -1, doors = BUS_DOORS(L);
+    const gap = (z0, z1, sd) => { const out = []; let a = z0; if (sd === ds) for (const [dz, w] of [...doors].sort((p, q) => p[0] - q[0])){ out.push([a, dz - w/2]); a = dz + w/2; } out.push([a, z1]); return out; };
+    for (const sd of [-1, 1]){
+      for (const [a, b] of gap(-L/2, L/2, sd)){
+        if (b - a < .02) continue;
+        box(g, .06, 1.3, b - a, pm, sd*(W/2 - .03), 1.0, (a + b)/2);
+        box(g, .07, .16, b - a, S('#f2f2f2'), sd*(W/2 - .025), 1.38, (a + b)/2);
+        const gl = box(g, .03, 1.0, b - a, PGLASS, sd*(W/2 - .015), 2.15, (a + b)/2); gl.castShadow = false;
+      }
+      for (let z = -L/2 + .2; z < L/2 - .4; z += 1.3) if (!(sd === ds && doors.some(([dz, w]) => Math.abs(z - dz) < w/2 + .05))) box(g, .07, 1.0, .08, DARK, sd*(W/2 - .03), 2.15, z);
+      box(g, .06, .26, L, pm, sd*(W/2 - .03), 2.78, 0);
+    }
+    box(g, W, .06, L, pm, 0, 2.88, 0); box(g, W, .06, L, DARK, 0, .36, 0);
+    box(g, W, 1.03, .06, pm, 0, .865, L/2 - .03); box(g, W, .28, .06, pm, 0, 2.76, L/2 - .03);
+    box(g, W, 2.55, .06, pm, 0, 1.63, -L/2 + .03);
+  }
+  (v.hideInside ??= []).push(box(g, W - .1, 1.25, .06, open ? PGLASS : GLASS, 0, 2.0, L/2));
   box(g, W*.92, .32, L*.55, S('#c9c9c9'), 0, 3.06, -.6);
-  box(g, W + .04, .16, L, S('#f2f2f2'), 0, 1.38, 0);
   lightsOn(v, g, W, L, .9, .4, shared);
   for (const s of [-1, 1]) v.wheels.push(wheel(g, .5, .32, s*(W/2 - .18), L/2 - 2.4, true), wheel(g, .5, .32, s*(W/2 - .18), -L/2 + 2.8, false));
 }
@@ -280,45 +307,34 @@ function buildCockpit(v, spec){
   if (v.prof){ const p = v.prof; c = {eyeZ:p.f - p.ws - .5, eyeY:p.belt + (p.roof - p.belt)*.55, dashTop:p.belt + .06, dashZ1:p.f - .05, roofY:p.roof - .02, wheelR:.19}; }
   if (!c) return;
   const W = spec.wid, side = c.center ? 0 : (W/2 - .5)*(isLeft() ? -1 : 1);
+  // g : ce qu'on ne voit que du siège ; ig : l'habitacle, visible aussi depuis dehors à travers les vitres
+  const open = !!v.prof || spec.id === 'bus' || spec.id === 'tractor';
   const g = new THREE.Group(); g.visible = false; v.root.add(g);
-  if (v.prof){
-    // vue de l'intérieur : on remplace la carrosserie par un capot et des portières vus du siège
-    const p = v.prof; (v.hideInside ??= []).push(...p.hide);
-    const hoodL = p.len/2 - p.f + .1, hood = new THREE.Mesh(new THREE.BoxGeometry(W - .12, .08, hoodL), paint(p.color));
-    hood.position.set(0, p.belt - .04, p.f + hoodL/2 - .1); g.add(hood);
-    const doorM = new THREE.MeshStandardMaterial({color:'#2a2d31', roughness:.8});
-    for (const sd of [-1, 1]){
-      const d = new THREE.Mesh(new THREE.BoxGeometry(.08, .45, p.f - c.eyeZ + 1.2), doorM); d.position.set(sd*(W/2 - .04), p.belt - .2, (p.f + c.eyeZ - 1.2)/2); g.add(d);
-    }
-    const roofIn = new THREE.Mesh(new THREE.BoxGeometry(W - .1, .04, 1.6), new THREE.MeshStandardMaterial({color:'#bdb5a6', roughness:.9}));
-    roofIn.position.set(0, p.roof - .02, c.eyeZ - .3); g.add(roofIn);
-  }
+  const ig = open ? new THREE.Group() : g; if (open) v.root.add(ig);
+  if (v.prof){ const p = v.prof; (v.hideInside ??= []).push(...p.hide); }
   const dashM = new THREE.MeshStandardMaterial({color:'#202328', roughness:.75}), trim = new THREE.MeshStandardMaterial({color:'#121315', roughness:.5});
   const dz0 = c.eyeZ + .5, dz1 = c.dashZ1;
   // planche de bord : dessus incliné vers le pare-brise, face arrondie côté conducteur
   const dl = Math.max(.3, dz1 - dz0), dash = new THREE.Mesh(new THREE.BoxGeometry(W - .16, .14, dl), dashM);
-  dash.position.set(0, c.dashTop - .1, dz0 + dl/2 + .06); dash.rotation.x = .08; g.add(dash);
-  const roll = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, W - .18, 16), dashM); roll.rotation.z = Math.PI/2; roll.position.set(0, c.dashTop - .1, dz0 + .08); g.add(roll);
-  // bas de planche (genoux) et plancher
+  dash.position.set(0, c.dashTop - .1, dz0 + dl/2 + .06); dash.rotation.x = .08; ig.add(dash);
+  const roll = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, W - .18, 16), dashM); roll.rotation.z = Math.PI/2; roll.position.set(0, c.dashTop - .1, dz0 + .08); ig.add(roll);
+  // bas de planche (genoux)
   const low = new THREE.Mesh(new THREE.BoxGeometry(W - .16, Math.max(.2, c.dashTop - .17 - .25), Math.max(.3, dz1 - dz0 - .1)), dashM);
-  low.position.set(0, (c.dashTop - .17 + .25)/2, dz0 + .15 + Math.max(.3, dz1 - dz0 - .1)/2); g.add(low);
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(W - .1, .04, 2.4), new THREE.MeshStandardMaterial({color:'#1b1c1e', roughness:.95})); floor.position.set(0, .28, c.eyeZ); g.add(floor);
+  low.position.set(0, (c.dashTop - .17 + .25)/2, dz0 + .15 + Math.max(.3, dz1 - dz0 - .1)/2); ig.add(low);
   // visière arrondie au-dessus du compteur
-  const brow = new THREE.Mesh(new THREE.TorusGeometry(.115, .022, 8, 24, Math.PI), trim); brow.position.set(side, c.dashTop - .02, dz0 + .02); g.add(brow);
-  // écran central
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.24, .14), new THREE.MeshBasicMaterial({color:'#0e2236', toneMapped:false}));
-  scr.position.set(c.center ? .35 : 0, c.dashTop - .06, dz0 + .07); scr.rotation.set(-.3, Math.PI, 0); g.add(scr);
-  const scr2 = new THREE.Mesh(new THREE.PlaneGeometry(.2, .03), new THREE.MeshBasicMaterial({color:'#3dd6ff', toneMapped:false})); scr2.position.set(scr.position.x, c.dashTop - .03, dz0 + .066); scr2.rotation.copy(scr.rotation); g.add(scr2);
+  const brow = new THREE.Mesh(new THREE.TorusGeometry(.115, .022, 8, 24, Math.PI), trim); brow.position.set(side, c.dashTop - .02, dz0 + .02); ig.add(brow);
   const dial = new THREE.Mesh(new THREE.CircleGeometry(.085, 32), new THREE.MeshBasicMaterial({map:dialTexture(Math.round(spec.maxV*3.6/20)*20), toneMapped:false}));
-  dial.position.set(side, c.dashTop - .07, dz0 + .015); dial.rotation.y = Math.PI; dial.rotation.x = -.25; g.add(dial);
-  const needlePivot = new THREE.Group(); needlePivot.position.copy(dial.position); needlePivot.rotation.copy(dial.rotation); g.add(needlePivot);
+  dial.position.set(side, c.dashTop - .07, dz0 + .015); dial.rotation.y = Math.PI; dial.rotation.x = -.25; ig.add(dial);
+  const needlePivot = new THREE.Group(); needlePivot.position.copy(dial.position); needlePivot.rotation.copy(dial.rotation); ig.add(needlePivot);
   const needle = new THREE.Mesh(new THREE.BoxGeometry(.006, .07, .002), new THREE.MeshBasicMaterial({color:'#ff3b30', toneMapped:false})); needle.position.y = .03; needle.position.z = .003;
   const nh = new THREE.Group(); nh.add(needle); needlePivot.add(nh);
+  // vrai habitacle : sièges, portières, console, écran central, taximètre, bar de la limousine, cabine du bus
+  const inter = buildInterior(v, spec, c, W, side, ig, g, isLeft());
   // volant
   let wheelG = null;
   if (c.wheelR){
     const leather = new THREE.MeshStandardMaterial({color:'#1a1a1c', roughness:.55});
-    const mount = new THREE.Group(); mount.position.set(side, c.eyeY - (v.prof ? .3 : .42), c.eyeZ + .45); mount.rotation.x = .42; g.add(mount);
+    const mount = new THREE.Group(); mount.position.set(side, c.eyeY - (v.prof ? .3 : .42), c.eyeZ + .45); mount.rotation.x = .42; ig.add(mount);
     wheelG = new THREE.Group(); mount.add(wheelG);
     wheelG.add(new THREE.Mesh(new THREE.TorusGeometry(c.wheelR, .024, 12, 40), leather));
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, .05, 20), trim); hub.rotation.x = Math.PI/2; wheelG.add(hub);
@@ -327,7 +343,8 @@ function buildCockpit(v, spec){
     const col = new THREE.Mesh(new THREE.CylinderGeometry(.035, .045, .35, 12), trim); col.rotation.x = Math.PI/2; col.position.z = .18; mount.add(col);
   }
   // montants du pare-brise, toit, rétroviseur
-  for (const s of [-1, 1]) beam(g, new THREE.Vector3(s*(W/2 - .1), c.dashTop, dz1 - .05), new THREE.Vector3(s*(W/2 - .14), c.roofY - .03, c.eyeZ + .25), .045, trim);
+  if (!v.prof) for (const s of [-1, 1]) beam(g, new THREE.Vector3(s*(W/2 - .1), c.dashTop, dz1 - .05), new THREE.Vector3(s*(W/2 - .14), c.roofY - .03, c.eyeZ + .25), .045, trim);
+  if (v.prof) for (const s of [-1, 1]) beam(ig, new THREE.Vector3(s*(v.prof.cw/2 - .06), c.dashTop - .04, dz1 - .02), new THREE.Vector3(s*(v.prof.cw/2 - .1), c.roofY - .04, c.eyeZ + .3), .04, trim);
   const header = new THREE.Mesh(new THREE.BoxGeometry(W - .2, .04, .1), trim); header.position.set(0, c.roofY - .04, c.eyeZ + .25); g.add(header);
   const mirror = new THREE.Mesh(new THREE.BoxGeometry(.24, .07, .03), trim); mirror.position.set(0, c.roofY - .12, c.eyeZ + .3); g.add(mirror);
   // rétroviseur central : en haut du pare-brise, au milieu, tourné vers le conducteur
@@ -342,7 +359,8 @@ function buildCockpit(v, spec){
       const m = new THREE.Mesh(new THREE.PlaneGeometry(.12, .075), mglass.material); m.position.set(sd*(W/2 + .02), v.prof.belt + .02, v.prof.f - .2 - .115); m.rotation.y = Math.PI; g.add(m); mirrors.push(m);
     }
   }
-  v.cockpit = {g, wheel:wheelG, needle:nh, mirrors, eye:new THREE.Vector3(side, c.eyeY, c.eyeZ), maxKmh:Math.round(spec.maxV*3.6/20)*20};
+  v.cockpit = {g, ig, always:open, wheel:wheelG, needle:nh, mirrors, eye:new THREE.Vector3(side, c.eyeY, c.eyeZ), maxKmh:Math.round(spec.maxV*3.6/20)*20, ...inter};
+  v.seats = [...(v.seats || []), ...inter.seats];
 }
 let leftFn = () => false;
 export function setDriveSide(fn){ leftFn = fn; }
