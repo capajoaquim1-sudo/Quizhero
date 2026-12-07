@@ -114,61 +114,120 @@
     #menu .keys{display:none}
   }
 
-  /* ---------- HUD ---------- */
-  #hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+  /* ---------- HUD (même direction que le menu : la route la nuit) ---------- */
+  #hud{--h-bg:rgba(18,19,21,.84);--h-s2:#26272b;--h-line:rgba(236,236,240,.09);--h-line2:rgba(236,236,240,.18);
+    --h-t1:#ececef;--h-t2:#a3a4ab;--h-t3:#71727a;--h-acc:#f2c230;--h-ok:#6fbf86;--h-bad:#e5807a;--h-ease:cubic-bezier(.2,.7,.2,1);
+    position:fixed;inset:0;pointer-events:none;z-index:10;color:var(--h-t1);font-family:Barlow,system-ui,-apple-system,"Segoe UI",sans-serif}
   #hud[hidden]{display:none}
-  .panel{background:#0b1220c8;backdrop-filter:blur(6px);border-radius:14px;padding:10px 14px;
-    border:1px solid #ffffff18;box-shadow:0 4px 20px #0006}
-  #clock{position:absolute;left:12px;top:12px}
-  #clock .t{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:1px}
-  #clock .c{font-size:13px;color:var(--mut)}
-  #speedo{position:absolute;left:12px;bottom:12px;min-width:150px}
-  #speedo .v{font-size:44px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
-  #speedo .u{font-size:14px;color:var(--mut)}
-  #speedo .veh{font-size:13px;color:var(--acc);margin-top:4px}
-  #radar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);text-align:center;padding:8px 12px}
-  #radar .lbl{font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
-  #radar.off{opacity:.45}
-  #mapbox{position:absolute;right:12px;top:12px;padding:6px;pointer-events:auto}
-  #minimap{display:block;border-radius:10px;cursor:crosshair}
-  #mapbox .hint{font-size:11px;color:var(--mut);text-align:center;margin-top:4px}
-  #btns{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;pointer-events:auto}
-  #btns button{background:#0b1220d0;border:1px solid #ffffff22;border-radius:12px;padding:8px 12px;font-size:14px;text-align:left}
-  #btns button:hover{background:#1b2638}
-  #toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);max-width:min(560px,70vw);text-align:center;
-    transition:opacity .4s;opacity:0}
-  #loading{position:absolute;left:50%;top:70px;transform:translateX(-50%);font-size:13px;opacity:0;transition:opacity .3s}
-  #help{position:absolute;left:12px;top:100px;font-size:12px;color:var(--mut);line-height:1.6}
-  #help b{color:var(--txt);background:#ffffff18;border-radius:4px;padding:0 5px}
-  #overlay{position:fixed;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;
-    background:#0f1724ee;flex-direction:column;gap:16px;text-align:center;padding:16px}
+  #hud svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .hp{background:var(--h-bg);border:1px solid var(--h-line);border-radius:12px}
+  #clock{position:absolute;left:16px;top:16px;padding:8px 12px;max-width:min(360px,44vw)}
+  #clock .t{font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.2}
+  #clock .c{font-size:12px;color:var(--h-t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #loading{font-size:12px;color:var(--h-t3);opacity:0;transition:opacity .3s var(--h-ease);height:16px}
+  #help{position:absolute;left:16px;top:96px;padding:12px;font-size:12px;color:var(--h-t2);display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center}
+  #help kbd{font:500 11px/1 ui-monospace,Menlo,monospace;color:var(--h-t1);background:var(--h-s2);border:1px solid var(--h-line2);border-bottom-width:2px;border-radius:4px;padding:3px 5px;margin-right:2px}
+  /* compteur : chiffre de la vitesse + vrai panneau de limitation */
+  #speedo{position:absolute;left:16px;bottom:16px;padding:12px 16px;display:grid;grid-template-columns:auto auto;column-gap:16px;align-items:center}
+  #speedo .v{font-size:44px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;transition:color .2s var(--h-ease)}
+  #speedo .u{font-size:13px;color:var(--h-t2);margin-left:4px}
+  #speedo .meta{grid-column:1 / -1;margin-top:8px;font-size:12px;color:var(--h-t3);display:flex;gap:8px;white-space:nowrap}
+  #speedo .meta b{color:var(--h-t2);font-weight:500}
+  #speedo.fast .v{color:var(--h-bad)}
+  #limit{position:static;width:48px;height:48px;border-radius:50%;background:#f7f7f4;border:6px solid #c8102e;color:#151515;
+    display:flex;align-items:center;justify-content:center;font:600 18px/1 Barlow,system-ui,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  #limit[hidden]{display:none}
+  /* radar de recul : n'apparaît que quand un obstacle est proche */
+  #radar{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);padding:8px 12px;text-align:center;opacity:0;transition:opacity .25s var(--h-ease)}
+  #radar.show{opacity:1}
+  #radar svg{display:block;margin:0 auto}
+  #radar .lbl{font-size:11px;color:var(--h-t2);font-variant-numeric:tabular-nums;margin-top:4px}
+  #radar.off{display:none}
+  body.inside #radar{bottom:auto;top:72px}
+  /* carte */
+  #mapbox{position:absolute;right:16px;top:16px;padding:4px;pointer-events:auto}
+  #minimap{display:block;border-radius:8px;cursor:crosshair}
+  #mapbox .hint{font-size:11px;color:var(--h-t3);text-align:center;margin:4px 0 2px}
+  /* boutons */
+  #btns{position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;gap:4px;pointer-events:auto}
+  #btns button{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;border:1px solid var(--h-line);background:var(--h-bg);
+    color:var(--h-t2);font:500 13px/1 Barlow,system-ui,sans-serif;text-align:left;transition:background-color .15s var(--h-ease),color .15s var(--h-ease)}
+  #btns button:hover{background:#26272b;color:var(--h-t1)}
+  #btns button.on{color:var(--h-t1);border-color:var(--h-line2)}
+  #toast{position:absolute;left:50%;top:16px;transform:translateX(-50%);max-width:min(520px,70vw);text-align:center;padding:8px 16px;font-size:14px;
+    transition:opacity .3s var(--h-ease);opacity:0}
+  #attrib{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);font-size:10px;color:#fff;text-shadow:0 0 3px #000;max-width:96vw;text-align:center;line-height:1.3}
+  #attrib a{color:#fff}
+  #attrib.dbg{font-size:12px;background:var(--h-bg);padding:4px 8px;border-radius:8px;text-shadow:none}
+  /* clignotants : flèche verte comme au tableau de bord */
+  #blinkHud{position:absolute;left:50%;top:64px;transform:translateX(-50%);opacity:0;color:var(--h-ok)}
+  #blinkHud svg{width:36px;height:36px;fill:currentColor;display:none}
+  #blinkHud[data-dir=l] .l,#blinkHud[data-dir=r] .r{display:block}
+  /* écran de chargement */
+  #overlay{position:fixed;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;text-align:center;padding:16px;
+    background:#121315;color:#ececef;font-family:Barlow,system-ui,sans-serif}
   #overlay[hidden]{display:none}
-  .spin{width:54px;height:54px;border-radius:50%;border:6px solid #ffffff22;border-top-color:var(--acc);animation:sp 1s linear infinite}
+  #ovsub{color:#a3a4ab !important}
+  .spin{width:40px;height:40px;border-radius:50%;border:3px solid rgba(236,236,240,.12);border-top-color:#f2c230;animation:sp 1s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
-  body.inside #radar{bottom:auto;top:92px;transform:translateX(-50%) scale(.6);transform-origin:top center}
-  #wheelPad{position:fixed;left:10px;bottom:10px;width:170px;height:170px;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
-  #wheelSvg{width:100%;height:100%;filter:drop-shadow(0 4px 8px #0008);transition:transform .05s linear}
-  .pedal{position:fixed;bottom:12px;width:78px;height:130px;border-radius:14px;pointer-events:auto;touch-action:none;display:flex;align-items:flex-end;justify-content:center;
-    padding-bottom:10px;font-weight:800;font-size:13px;border:2px solid #ffffff55;user-select:none;-webkit-user-select:none}
-  #pedGas{right:12px;height:150px} #pedBrake{right:100px}
-  .pedal.on{filter:brightness(1.5);transform:scale(.96)}
-  .tbtn{position:fixed;pointer-events:auto;touch-action:none;background:#0b1220cc;border:2px solid #ffffff44;border-radius:12px;padding:8px 12px;font-size:18px;user-select:none;-webkit-user-select:none}
-  #gear{left:190px;bottom:20px} #gear b{opacity:.4} #gear b.on{opacity:1;color:var(--ok)} #gear b#gR.on{color:var(--bad)}
-  #blinkL{right:188px;bottom:110px} #blinkR{right:188px;bottom:60px}
-  .tbtn.on{background:#ffb53d;color:#000}
-  #limit{position:absolute;left:12px;bottom:130px;width:54px;height:54px;border-radius:50%;background:#fff;border:6px solid #d81e1e;color:#111;
-    display:flex;align-items:center;justify-content:center;font-weight:900;font-size:19px;box-shadow:0 2px 8px #0008}
-  #blinkHud{position:absolute;left:50%;top:60px;transform:translateX(-50%);font-size:34px;color:#3ddc84;opacity:0;text-shadow:0 0 12px #3ddc84}
-  #speedo.fast .v{color:var(--bad)}
+  /* commandes tactiles */
+  #touch{position:absolute;inset:0;pointer-events:none}
+  #touch[hidden]{display:none}
+  #wheelPad{position:absolute;left:16px;bottom:16px;width:152px;height:152px;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+  #wheelSvg{width:100%;height:100%;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45))}
+  .tkey{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center;
+    width:48px;height:48px;border-radius:12px;border:1px solid var(--h-line);background:var(--h-bg);color:var(--h-t2);transition:background-color .12s var(--h-ease),color .12s var(--h-ease)}
+  .tkey svg{width:20px;height:20px}
+  .tkey.on{background:#3a3214;border-color:rgba(242,194,48,.5);color:var(--h-acc)}
+  /* levier de vitesse : D au-dessus, R en dessous */
+  #gear{position:absolute;left:180px;bottom:16px;width:48px;pointer-events:auto;touch-action:none;display:flex;flex-direction:column;border-radius:12px;overflow:hidden;
+    border:1px solid var(--h-line);background:var(--h-bg)}
+  #gear b{height:44px;display:flex;align-items:center;justify-content:center;font:600 18px/1 Barlow,system-ui,sans-serif;color:var(--h-t3);position:relative}
+  #gear b + b{border-top:1px solid var(--h-line)}
+  #gear b.on{color:var(--h-t1);background:#26272b}
+  #gear b.on::after{content:"";position:absolute;left:12px;right:12px;bottom:6px;height:2px;background:repeating-linear-gradient(90deg,var(--h-acc) 0 6px,transparent 6px 10px)}
+  /* pédales : plaque métal et caoutchouc strié */
+  .pedal{position:absolute;bottom:16px;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:10px;
+    border:1px solid rgba(236,236,240,.14);display:flex;align-items:flex-end;justify-content:center;padding-bottom:8px;
+    background:repeating-linear-gradient(0deg,#2b2c30 0 7px,#1d1e21 7px 11px);box-shadow:0 4px 10px rgba(0,0,0,.4);
+    font:500 12px/1 Barlow,system-ui,sans-serif;color:var(--h-t2);transition:transform .08s var(--h-ease),filter .08s var(--h-ease)}
+  .pedal::before{content:"";position:absolute;left:10px;right:10px;top:8px;height:3px;border-radius:2px}
+  #pedGas{right:16px;width:64px;height:136px} #pedGas::before{background:#5aa36e}
+  #pedBrake{right:92px;width:80px;height:100px} #pedBrake::before{background:#c0504a}
+  .pedal.on{transform:scale(.96);filter:brightness(1.35)}
+  #blinkL{right:132px;bottom:132px} #blinkR{right:76px;bottom:132px} #hornKey{right:16px;bottom:168px}
   @media (pointer:coarse){
-    #speedo{bottom:190px} #limit{bottom:260px}
-    #radar{bottom:auto;top:44px;transform:translateX(-50%) scale(.5);transform-origin:top center}
-    #btns{right:auto;bottom:auto;left:50%;top:4px;transform:translateX(-50%);flex-direction:row;gap:4px}
-    #btns button{font-size:11px;padding:5px 7px;white-space:nowrap}
-    #toast{top:auto;bottom:200px}
-    #mapbox{transform:scale(.8);transform-origin:top right}
-    #attrib.dbg{top:44px;bottom:auto;font-size:13px;background:#000c;padding:6px 10px;border-radius:8px;max-width:92vw}
+    #help{display:none}
+    #mapbox .hint{display:none}
+    #minimap{width:128px !important;height:128px !important}
+    #btns{bottom:auto;left:auto;right:156px;top:12px;flex-direction:row;gap:4px}
+    #btns button{width:40px;height:40px;padding:0;justify-content:center}
+    #btns button span{display:none}
+    #clock{left:12px;top:12px;padding:6px 10px;max-width:calc(100vw - 480px);min-width:120px}
+    #clock .t{font-size:16px}
+    #toast{top:60px}
+    #speedo{left:50%;transform:translateX(-50%);bottom:12px;padding:8px 12px}
+    #speedo .v{font-size:36px}
+    #limit{width:40px;height:40px;border-width:5px;font-size:15px}
+    #radar{bottom:auto;top:60px;transform:translateX(-50%) scale(.7);transform-origin:top center}
+    #wheelPad{left:12px;bottom:12px}
+    #gear{left:172px;bottom:12px}
+    #pedGas{right:12px;bottom:12px} #pedBrake{right:84px;bottom:12px}
   }
+  /* téléphone tenu verticalement : le compteur monte sous l'horloge */
+  @media (pointer:coarse) and (max-width:600px){
+    #clock{max-width:180px}
+    #btns{top:12px;left:auto;right:12px;transform:none;flex-direction:column}
+    #btns button{width:36px;height:36px}
+    #mapbox{right:56px}
+    #minimap{width:112px !important;height:112px !important}
+    #speedo{left:12px;transform:none;top:72px;bottom:auto}
+    #wheelPad{width:136px;height:136px}
+    #gear{left:156px}
+    #pedGas{width:56px;height:120px} #pedBrake{right:76px;width:68px;height:92px}
+    #blinkL{right:108px;bottom:116px} #blinkR{right:56px;bottom:116px} #hornKey{right:12px;bottom:148px}
+  }
+
   /* carte + photos */
   #mapModal{position:fixed;inset:0;z-index:30;background:#000a;display:flex;align-items:center;justify-content:center;padding:12px}
   #mapModal[hidden]{display:none}
@@ -185,19 +244,6 @@
   .photo .chk input{width:22px;height:22px}
   .photo button{align-self:flex-start;background:var(--card2);border:0;border-radius:10px;padding:8px 12px;font-size:13px}
   .photo details{font-size:14px;color:var(--mut)} .photo summary{cursor:pointer;color:var(--acc2)}
-  #attrib{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:10px;color:#fff;text-shadow:0 0 3px #000;max-width:96vw;text-align:center;line-height:1.3}
-  #attrib a{color:#fff}
-  #attrib.dbg{font-size:12px;background:#000b;padding:4px 8px;border-radius:6px}
-  /* touch */
-  #touch{position:absolute;inset:auto 0 0 0;height:0;pointer-events:none}
-  #touch[hidden]{display:none}
-  .tb{position:fixed;pointer-events:auto;width:72px;height:72px;border-radius:50%;background:#ffffff22;border:2px solid #ffffff55;
-    font-size:28px;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none;touch-action:none}
-  .tb:active,.tb.on{background:#ffffff55}
-  @media (max-width:700px){
-    #clock .t{font-size:22px} #speedo .v{font-size:32px} #help{display:none}
-    #speedo{bottom:100px} #radar{bottom:100px}
-  }
 </style>
 </head>
 <body>
@@ -273,64 +319,68 @@
 
 <!-- ================= HUD ================= -->
 <div id="hud" hidden>
-  <div id="clock" class="panel"><div class="t" id="clk">--:--:--</div><div class="c" id="clkc"></div></div>
-  <div id="help" class="panel">
-    <b>↑↓←→</b> / <b>ZQSD</b> conduire · <b>Espace</b> frein<br>
-    <b>H</b> klaxon/sirène · <b>C</b> caméra · <b>L</b> phares<br>
-    <b>R</b> radar · <b>N</b> jour/nuit · <b>M</b> grande carte<br>
-    <b>T</b> retour sur la route · <b>G</b> qualité · <b>Échap</b> menu<br>
-    <span style="opacity:.7">Clique sur la carte pour t'y téléporter</span>
+  <div id="clock" class="hp"><div class="t" id="clk">--:--:--</div><div class="c" id="clkc"></div><div id="loading">Chargement des rues</div></div>
+  <div id="help" class="hp">
+    <span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></span><span>conduire</span>
+    <span><kbd>Espace</kbd></span><span>frein à main</span>
+    <span><kbd>,</kbd><kbd>.</kbd></span><span>clignotants</span>
+    <span><kbd>H</kbd></span><span>klaxon</span>
+    <span><kbd>C</kbd></span><span>caméra</span>
+    <span><kbd>L</kbd></span><span>phares</span>
+    <span><kbd>T</kbd></span><span>retour sur la route</span>
+    <span><kbd>Échap</kbd></span><span>menu</span>
   </div>
-  <div id="speedo" class="panel"><div><span class="v" id="spd">0</span> <span class="u">km/h</span></div><div class="veh" id="vehname"></div><div class="u" id="npcInfo" style="font-size:11px;margin-top:2px"></div></div>
-  <div id="radar" class="panel">
-    <svg width="120" height="150" viewBox="0 0 120 150">
-      <g fill="none" stroke-width="6" stroke-linecap="round">
-        <path id="f3" d="M30 26 Q60 6 90 26"/>
-        <path id="f2" d="M36 38 Q60 22 84 38"/>
-        <path id="f1" d="M42 50 Q60 38 78 50"/>
-        <path id="r1" d="M42 100 Q60 112 78 100"/>
-        <path id="r2" d="M36 112 Q60 128 84 112"/>
-        <path id="r3" d="M30 124 Q60 144 90 124"/>
-        <path id="sl" d="M30 62 L30 88"/>
-        <path id="sr" d="M90 62 L90 88"/>
+  <div id="speedo" class="hp">
+    <div><span class="v" id="spd">0</span><span class="u">km/h</span></div>
+    <div id="limit" hidden>50</div>
+    <div class="meta"><b id="vehname"></b><span id="npcInfo"></span></div>
+  </div>
+  <div id="radar" class="hp">
+    <svg width="96" height="120" viewBox="0 0 120 150">
+      <g fill="none" stroke-width="5" stroke-linecap="round">
+        <path id="f3" d="M30 26 Q60 6 90 26"/><path id="f2" d="M36 38 Q60 22 84 38"/><path id="f1" d="M42 50 Q60 38 78 50"/>
+        <path id="r1" d="M42 100 Q60 112 78 100"/><path id="r2" d="M36 112 Q60 128 84 112"/><path id="r3" d="M30 124 Q60 144 90 124"/>
+        <path id="sl" d="M30 62 L30 88"/><path id="sr" d="M90 62 L90 88"/>
       </g>
-      <rect x="44" y="56" width="32" height="38" rx="7" fill="#dfe7f3"/>
-      <rect x="48" y="62" width="24" height="9" rx="2" fill="#5a7390"/>
+      <rect x="44" y="56" width="32" height="38" rx="8" fill="#3a3b40"/><rect x="48" y="62" width="24" height="8" rx="2" fill="#71727a"/>
     </svg>
     <div class="lbl" id="radlbl">Radar</div>
   </div>
-  <div id="mapbox" class="panel"><canvas id="minimap" width="200" height="200"></canvas><div class="hint">🖱️ clic = t'y téléporter</div></div>
+  <div id="mapbox" class="hp"><canvas id="minimap" width="200" height="200"></canvas><div class="hint">Clique sur la carte pour t’y rendre</div></div>
   <div id="btns">
-    <button id="bMenu">🏠 Menu</button>
-    <button id="bMap">🗺️ Carte</button>
-    <button id="bCam">🎥 Caméra</button>
-    <button id="bDay">🌗 Heure réelle</button>
-    <button id="bQual">✨ Beau</button>
-    <button id="bSnd">🔊 Son</button>
+    <button id="bMenu" aria-label="Menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button>
+    <button id="bMap" aria-label="Carte"><svg class="i" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span>Carte</span></button>
+    <button id="bCam" aria-label="Caméra"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg><span>Caméra</span></button>
+    <button id="bDay" aria-label="Heure"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span id="bDayL">Heure réelle</span></button>
+    <button id="bQual" aria-label="Qualité"><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg><span id="bQualL">Beau</span></button>
+    <button id="bNames" aria-label="Noms des lieux"><svg class="i" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span>Noms des lieux</span></button>
+    <button id="bSnd" aria-label="Son"><svg class="i" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span id="bSndL">Son</span></button>
   </div>
-  <div id="toast" class="panel"></div>
-  <div id="limit" hidden>50</div>
-  <div id="blinkHud"></div>
+  <div id="toast" class="hp"></div>
+  <div id="blinkHud"><svg class="l" viewBox="0 0 24 24"><path d="M10 5 3 12l7 7v-4h11V9H10z"/></svg><svg class="r" viewBox="0 0 24 24"><path d="M14 5l7 7-7 7v-4H3V9h11z"/></svg></div>
   <div id="attrib"></div>
-  <div id="loading" class="panel">⏳ Chargement des vraies maisons…</div>
   <div id="touch" hidden>
     <div id="wheelPad" title="Tourne le volant avec le doigt">
       <svg viewBox="0 0 200 200" id="wheelSvg">
-        <circle cx="100" cy="100" r="86" fill="none" stroke="#1b1d21" stroke-width="22"/>
-        <circle cx="100" cy="100" r="86" fill="none" stroke="#3a3e45" stroke-width="3"/>
-        <path d="M100 100 L22 112 M100 100 L178 112 M100 100 L100 186" stroke="#26292e" stroke-width="20" stroke-linecap="round"/>
-        <circle cx="100" cy="100" r="26" fill="#2b2e33" stroke="#555" stroke-width="2"/>
-        <rect x="94" y="8" width="12" height="16" rx="3" fill="#ffb53d"/>
+        <defs>
+          <linearGradient id="rimShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#36373c"/><stop offset=".5" stop-color="#1e1f22"/><stop offset="1" stop-color="#141517"/></linearGradient>
+          <linearGradient id="hubShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#303135"/><stop offset="1" stop-color="#1b1c1f"/></linearGradient>
+        </defs>
+        <circle cx="100" cy="100" r="82" fill="none" stroke="url(#rimShade)" stroke-width="20"/>
+        <circle cx="100" cy="100" r="82" fill="none" stroke="#4a4b50" stroke-width="1" stroke-dasharray="1.5 3.5"/>
+        <path d="M18 104 Q60 96 76 104 L76 118 Q58 114 20 120 Z M182 104 Q140 96 124 104 L124 118 Q142 114 180 120 Z M90 128 L110 128 L114 180 L86 180 Z" fill="#222327" stroke="#2e2f33"/>
+        <circle cx="100" cy="108" r="30" fill="url(#hubShade)" stroke="#36373c"/>
+        <circle cx="100" cy="108" r="9" fill="none" stroke="#8a8b91" stroke-width="2"/>
+        <rect x="95" y="9" width="10" height="20" rx="2" fill="#f2c230"/>
       </svg>
     </div>
-    <div id="gear" class="tbtn"><b id="gD" class="on">D</b> ⇄ <b id="gR">R</b></div>
-    <div id="pedGas" class="pedal" style="background:#1f8a4ccc">Avancer</div>
-    <div id="pedBrake" class="pedal" style="background:#b8322acc">Frein</div>
-    <div id="blinkL" class="tbtn blink">◀</div>
-    <div id="blinkR" class="tbtn blink">▶</div>
-    <div class="tbtn" data-k="KeyH" style="right:14px;top:auto;bottom:250px">📯</div>
+    <div id="gear"><b id="gD" class="on">D</b><b id="gR">R</b></div>
+    <div id="pedBrake" class="pedal">Frein</div>
+    <div id="pedGas" class="pedal">Gaz</div>
+    <div id="blinkL" class="tkey" aria-label="Clignotant gauche"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></div>
+    <div id="blinkR" class="tkey" aria-label="Clignotant droit"><svg class="i" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>
+    <div id="hornKey" class="tkey" data-k="KeyH" aria-label="Klaxon"><svg class="i" viewBox="0 0 24 24"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></div>
   </div>
-</div>
 </div>
 <div id="mapModal" hidden>
   <div class="mbox">
@@ -342,6 +392,6 @@
 <div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div></div>
 
 <script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
-<script type="module" src="./js/main.js?v=20"></script>
+<script type="module" src="./js/main.js?v=21"></script>
 </body>
 </html>

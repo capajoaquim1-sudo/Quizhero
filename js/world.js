@@ -1195,39 +1195,39 @@ function buildTileCanvas(i, j, d){
 
 /* ======================= étiquettes 3D (écoles, hôpitaux…) ======================= */
 const labelPool = [], labelTex = new Map();
+// étiquettes de lieux en forme de plaque de rue émaillée (comme dans le menu)
 function labelTexture(p){
-  const key = p.icon + p.name; let t = labelTex.get(key); if (t) return t;
-  const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 40;
-  g.font = `bold ${fs}px system-ui, sans-serif`;
-  const w = Math.ceil(g.measureText(p.name).width) + fs*2.3; c.width = Math.min(1024, w); c.height = fs*1.7;
-  g.font = `bold ${fs}px system-ui, sans-serif`;
-  const bg = 'rgba(12,18,28,.72)';
-  g.fillStyle = bg; g.beginPath(); g.roundRect(2, 2, c.width - 4, c.height - 4, 22); g.fill();
-  g.strokeStyle = p.prio >= 3 ? 'rgba(255,200,90,.8)' : 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.stroke();
-  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(p.icon + ' ' + p.name, fs*.45, c.height/2 + 2);
-  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData = {aspect: c.width/c.height};
+  const key = p.name; let t = labelTex.get(key); if (t) return t;
+  const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 36, font = `500 ${fs}px Barlow, system-ui, sans-serif`;
+  g.font = font;
+  c.width = Math.min(1024, Math.ceil(g.measureText(p.name).width) + 48); c.height = 64;
+  g.fillStyle = '#f4f4f2'; g.beginPath(); g.roundRect(0, 0, c.width, c.height, 8); g.fill();
+  g.fillStyle = '#1d4f91'; g.beginPath(); g.roundRect(5, 5, c.width - 10, c.height - 10, 5); g.fill();
+  g.font = font; g.fillStyle = '#f4f4f2'; g.textBaseline = 'middle'; g.fillText(p.name, 24, c.height/2 + 1);
+  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData = {aspect: c.width/c.height};
   labelTex.set(key, t);
   if (labelTex.size > 120){ const [k0, t0] = labelTex.entries().next().value; t0.dispose(); labelTex.delete(k0); }
   return t;
 }
 export function updateLabels(cam, yOff = 0){
   if (!labelPool.length) for (let k = 0; k < 16; k++){
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({transparent:true, depthWrite:false, fog:false})); s.visible = false; s.renderOrder = 10; scene.add(s); labelPool.push(s);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({transparent:true, depthWrite:false, depthTest:true, fog:true})); s.visible = false; s.renderOrder = 10; scene.add(s); labelPool.push(s);
   }
   const cand = [];
   for (const t of tiles.values()){
     if (!t.data) continue;
     for (const p of t.data.pois){
-      const d = Math.hypot(p.x - player.x, p.z - player.z), range = p.prio >= 3 ? 260 : p.prio === 2 ? 140 : p.prio === 1 ? 45 : 0;
-      if (d < range && p.name) cand.push([d / (p.prio + 1), d, p]);
+      const d = Math.hypot(p.x - player.x, p.z - player.z), range = p.prio >= 3 ? 220 : p.prio === 2 ? 120 : p.prio === 1 ? 40 : 0;
+      // trop près, l'étiquette passerait devant la caméra : on la cache
+      if (state.showLabels && d < range && d > 18 && p.name) cand.push([d / (p.prio + 1), d, p]);
     }
   }
   cand.sort((a, b) => a[0] - b[0]);
   labelPool.forEach((s, k) => {
-    const c = cand[k]; if (!c){ s.visible = false; return; }
+    const c = k < 6 ? cand[k] : null; if (!c){ s.visible = false; return; }
     const [, d, p] = c, t = labelTexture(p);
     if (s.material.map !== t){ s.material.map = t; s.material.needsUpdate = true; }
-    const h = .9 + d*.012; s.scale.set(h*t.userData.aspect, h, 1);
+    const h = .7 + d*.009; s.scale.set(h*t.userData.aspect, h, 1);
     s.position.set(p.x, p.y + h*.5 + yOff, p.z); s.visible = true;
   });
   return cand;

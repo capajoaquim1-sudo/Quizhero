@@ -28,6 +28,8 @@ export function ringArea(r){
   return a / 2;
 }
 export function toast(msg, ms = 2600){
+  // pas d'emoji dans l'interface
+  msg = String(msg).replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]\uFE0F?\s?/gu, '').trim();
   const t = $('#toast'); t.innerHTML = msg; t.style.opacity = 1;
   clearTimeout(toast._t); toast._t = setTimeout(() => t.style.opacity = 0, ms);
 }
@@ -43,7 +45,7 @@ export const state = {
   origin: {lat:0, lon:0}, mLat:111320, mLon:111320,
   gen: 0, running: false, quality: isTouch ? 'low' : 'med',
   camMode: 0, dayMode: 0, lights: null, radarOn: true, muted: false, bigMap: false,
-  night: 0, dayF: 1, time: 0, driveLeft: false, photo: false, photoReady: false,
+  night: 0, dayF: 1, time: 0, driveLeft: false, photo: false, photoReady: false, showLabels: false,
 };
 export function toLocal(lat, lon){ return [(lon - state.origin.lon) * state.mLon, -(lat - state.origin.lat) * state.mLat]; }
 export function toLatLon(x, z){ return [state.origin.lat - z / state.mLat, state.origin.lon + x / state.mLon]; }
