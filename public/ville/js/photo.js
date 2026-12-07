@@ -206,13 +206,13 @@ export function updatePhoto(){
 export function photoDebug(){
   const t = photo.tiles; if (!t) return '';
   const st = t.stats || {};
-  return `📸 v2 · affichés ${t.visibleTiles.size} · reçus ${photo.models} · en cours ${st.downloading || 0}/${st.parsing || 0} · échecs ${st.failed || 0} · vue ${st.inFrustum || 0} · alt ${photo.elevSrc} ${Math.round(-photo.wrap.position.y)} m` + (photo.retries ? ` · essais ${photo.retries}` : '') + (photo.lastErr ? ' · ' + photo.lastErr : '');
+  return `Photos 3D v2 · affichés ${t.visibleTiles.size} · reçus ${photo.models} · en cours ${st.downloading || 0}/${st.parsing || 0} · échecs ${st.failed || 0} · vue ${st.inFrustum || 0} · alt ${photo.elevSrc} ${Math.round(-photo.wrap.position.y)} m` + (photo.retries ? ` · essais ${photo.retries}` : '') + (photo.lastErr ? ' · ' + photo.lastErr : '');
 }
 addEventListener('error', e => { if (photo.active) photo.lastErr = String(e.message || '').slice(0, 60); });
 addEventListener('unhandledrejection', e => { if (photo.active) photo.lastErr = String(e.reason && (e.reason.message || e.reason) || '').slice(0, 60); });
 export function photoStatus(){
   if (!photo.active) return '';
-  return photo.ready ? '' : `📸 Photos 3D : ${photo.models} morceaux reçus…`;
+  return photo.ready ? '' : `Photos 3D : ${photo.models} morceaux reçus`;
 }
 export function attributions(){
   if (!photo.tiles) return '';

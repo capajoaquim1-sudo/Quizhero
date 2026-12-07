@@ -154,7 +154,7 @@ function applyQuality(){
     grade = new ShaderPass(GradeShader); composer.addPass(grade);
   }
   scene.fog.density = isTouch ? .0012 : .0007;   // le brouillard cache le bord de la zone chargée
-  $('#bQual').textContent = '✨ ' + q.name;
+  $('#bQualL').textContent = q.name;
 }
 addEventListener('resize', () => {
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
@@ -182,7 +182,7 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
-for (const b of document.querySelectorAll('.tb, .tbtn[data-k]')){
+for (const b of document.querySelectorAll('.tkey[data-k]')){
   const k = b.dataset.k;
   b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = true; b.classList.add('on'); b.setPointerCapture(e.pointerId); });
   for (const ev of ['pointerup','pointercancel','pointerleave']) b.addEventListener(ev, () => { keys[k] = false; b.classList.remove('on'); });
@@ -219,7 +219,7 @@ const TC = {steer:0, active:false, gas:false, brake:false, gear:1};
   $('#blinkR').addEventListener('pointerdown', e => { e.preventDefault(); setBlink(state.blink === -1 ? 0 : -1); });
 })();
 state.blink = 0; let blinkPeak = 0;
-function setBlink(b){ state.blink = b; blinkPeak = 0; $('#blinkL').classList.toggle('on', b === 1); $('#blinkR').classList.toggle('on', b === -1); if (!b) $('#blinkHud').style.opacity = 0; }
+function setBlink(b){ state.blink = b; blinkPeak = 0; $('#blinkL').classList.toggle('on', b === 1); $('#blinkR').classList.toggle('on', b === -1); if (!b) $('#blinkHud').style.opacity = 0; else $('#blinkHud').dataset.dir = b > 0 ? 'l' : 'r'; }
 
 function rectSamples(x, z, h, len, wid){
   const pts = [], c = Math.cos(h), s = Math.sin(h);
@@ -522,17 +522,18 @@ function radar(now){
   const rear = lw ? sensors((lw.F.x + lw.R.x)/2, (lw.F.z + lw.R.z)/2, Math.atan2(lw.F.x - lw.R.x, lw.F.z - lw.R.z), lw.L, 2.1, true) : sensors(P.x, P.z, P.h, sp.len, sp.wid, true);
   const left = sideSensor(P.x, P.z, P.h, sp.wid, 1), right = sideSensor(P.x, P.z, P.h, sp.wid, -1);
   const lvl = d => d < .5 ? 3 : d < 1.2 ? 2 : d < RMAX ? 1 : 0;
-  const colr = d => d < .5 ? 'var(--bad)' : d < 1.2 ? '#ff9a2e' : d < RMAX ? 'var(--warn)' : '#ffffff22';
+  const colr = d => d < .5 ? '#e5807a' : d < 1.2 ? '#e0a253' : d < RMAX ? '#d9c45a' : 'rgba(236,236,240,.14)';
   const fl = lvl(front), rl = lvl(rear);
   for (let k = 1; k <= 3; k++){
-    radarEls['f' + k].setAttribute('stroke', state.radarOn && fl >= 4 - k ? colr(front) : '#ffffff22');
-    radarEls['r' + k].setAttribute('stroke', state.radarOn && rl >= 4 - k ? colr(rear) : '#ffffff22');
+    radarEls['f' + k].setAttribute('stroke', state.radarOn && fl >= 4 - k ? colr(front) : 'rgba(236,236,240,.14)');
+    radarEls['r' + k].setAttribute('stroke', state.radarOn && rl >= 4 - k ? colr(rear) : 'rgba(236,236,240,.14)');
   }
-  radarEls.sl.setAttribute('stroke', state.radarOn ? colr(left) : '#ffffff22');
-  radarEls.sr.setAttribute('stroke', state.radarOn ? colr(right) : '#ffffff22');
+  radarEls.sl.setAttribute('stroke', state.radarOn ? colr(left) : 'rgba(236,236,240,.14)');
+  radarEls.sr.setAttribute('stroke', state.radarOn ? colr(right) : 'rgba(236,236,240,.14)');
   const f = d => d < RMAX ? d.toFixed(1) + ' m' : '—';
   $('#radar').classList.toggle('off', !state.radarOn);
-  $('#radlbl').textContent = state.radarOn ? `Avant ${f(front)} · Arrière ${f(rear)}` : 'Radar éteint (R)';
+  $('#radar').classList.toggle('show', Math.min(front, rear, left, right) < RMAX);
+  $('#radlbl').textContent = `Avant ${f(front)} · Arrière ${f(rear)}`;
   const d = Math.min(front, rear);
   if (!state.radarOn || d >= RMAX){ sfx.continuous(false); return; }
   if (d < .35){ sfx.continuous(true); return; }
@@ -541,8 +542,8 @@ function radar(now){
 }
 
 /* =========================== HEURE / CIEL =========================== */
-const DAYMODES = ['🌗 Heure réelle', '☀️ Toujours jour', '🌇 Coucher de soleil', '🌙 Toujours nuit'];
-function cycleDay(){ state.dayMode = (state.dayMode + 1) % DAYMODES.length; $('#bDay').textContent = DAYMODES[state.dayMode]; toast(DAYMODES[state.dayMode]); }
+const DAYMODES = ['Heure réelle', 'Toujours jour', 'Coucher de soleil', 'Toujours nuit'];
+function cycleDay(){ state.dayMode = (state.dayMode + 1) % DAYMODES.length; $('#bDayL').textContent = DAYMODES[state.dayMode]; toast(DAYMODES[state.dayMode]); }
 function cityTime(){
   try {
     const parts = new Intl.DateTimeFormat('fr-CH', {timeZone:state.place.tz, hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23', weekday:'long', day:'numeric', month:'long'}).formatToParts(new Date());
@@ -606,9 +607,9 @@ function drawMap(pois){
   for (const c of carObstacles()){ mg.fillRect(c.x - 2, c.z - 2, 4, 4); }
   mg.setTransform(1, 0, 0, 1, 0, 0);
   mg.font = `${state.bigMap ? 16 : 13}px system-ui`; mg.textAlign = 'center'; mg.textBaseline = 'middle';
-  for (const [, , p] of pois || []){ if (p.prio < 2) continue; const x = W/2 + (p.x - player.x)*z, y = W/2 + (p.z - player.z)*z; if (x > 8 && y > 8 && x < W - 8 && y < W - 8) mg.fillText(p.icon, x, y); }
+  for (const [, , p] of pois || []){ if (p.prio < 2) continue; const x = W/2 + (p.x - player.x)*z, y = W/2 + (p.z - player.z)*z; if (x > 8 && y > 8 && x < W - 8 && y < W - 8){ mg.beginPath(); mg.arc(x, y, p.prio >= 3 ? 3.5 : 2.5, 0, 7); mg.fillStyle = p.prio >= 3 ? '#ececef' : '#a3a4ab'; mg.fill(); mg.lineWidth = 1; mg.strokeStyle = '#121315'; mg.stroke(); } }
   mg.save(); mg.translate(W/2, W/2); mg.rotate(-player.h + Math.PI);
-  mg.fillStyle = '#ffb53d'; mg.strokeStyle = '#000'; mg.lineWidth = 1.5;
+  mg.fillStyle = '#f2c230'; mg.strokeStyle = '#121315'; mg.lineWidth = 1.5;
   mg.beginPath(); mg.moveTo(0, -9); mg.lineTo(6, 7); mg.lineTo(0, 3); mg.lineTo(-6, 7); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
   mg.fillStyle = '#fff'; mg.font = 'bold 12px system-ui'; mg.fillText('N', W/2, 12);
 }
@@ -651,7 +652,7 @@ function loop(now){
   sfx.horn(!!keys.KeyH); sfx.engine(player.v, sp.eng, true);
   if (state.blink){
     const on = Math.floor(now/400) % 2 === 0;
-    if (on !== state.blinkOn){ state.blinkOn = on; sfx.tone(on ? 1900 : 1500, .015, .08, 'square'); $('#blinkHud').textContent = state.blink > 0 ? '⬅' : '➡'; $('#blinkHud').style.opacity = on ? 1 : .15; }
+    if (on !== state.blinkOn){ state.blinkOn = on; sfx.tone(on ? 1900 : 1500, .015, .08, 'square'); $('#blinkHud').style.opacity = on ? 1 : .15; }
     // le clignotant s'arrête tout seul après le virage, comme dans une vraie voiture
     const s2 = player.steer*state.blink; blinkPeak = Math.max(blinkPeak, s2); if (blinkPeak > .25 && s2 < .05) setBlink(0);
   }
@@ -678,14 +679,14 @@ function loop(now){
     }
     const ps = photoStatus();
     if (ps){ $('#loading').textContent = ps; $('#loading').style.opacity = 1; }
-    else if ($('#loading').textContent !== '⏳ Chargement des vraies maisons…') $('#loading').textContent = '⏳ Chargement des vraies maisons…';
+    else if ($('#loading').textContent !== 'Chargement des rues') $('#loading').textContent = 'Chargement des rues';
   }
   if ((labelT -= dt) < 0){ labelT = .4; lastPois = updateLabels(camera, player.y); }
   if ((waterT -= dt) < 0){ waterT = .25; if (inWater(player.x, player.z)){ sfx.splash(); toast('💦 Plouf ! Tu es tombé dans l’eau… retour sur la route !', 3000); backToRoad(); } }
   if ((hudT -= dt) < 0){
     hudT = .2;
     const t = updateSky();
-    $('#clk').textContent = '🕐 ' + t.str;
+    $('#clk').textContent = t.str;
     const myTz = Intl.DateTimeFormat().resolvedOptions().timeZone, mine = new Date().toLocaleTimeString('fr-CH', {hour:'2-digit', minute:'2-digit'});
     $('#clkc').textContent = `Heure réelle à ${state.place.name.split(' – ')[0]} · ${t.date}` + (myTz !== state.place.tz ? ` · chez toi ${mine}` : '');
     $('#spd').textContent = Math.round(Math.abs(player.v)*3.6);
@@ -693,7 +694,7 @@ function loop(now){
     const dbg = photo.active && !(photo.ready && photo.tiles.visibleTiles.size);
     $('#attrib').classList.toggle('dbg', dbg);
     $('#attrib').innerHTML = photo.active ? (dbg ? esc(photoDebug()) : attributions()) : '';
-    $('#npcInfo').textContent = `🚗 ${carObstacles().length} voitures · 🚶 ${pedList().length} piétons`;
+    $('#npcInfo').textContent = `${carObstacles().length} voitures · ${pedList().length} piétons`;
   }
   drawMap(lastPois);
   render();
@@ -819,7 +820,7 @@ async function start(){
   $('#menu').hidden = true; $('#hud').hidden = false; $('#touch').hidden = !isTouch;
   applyQuality(); resizeMap();
   sfx.setHornType(selVeh.horn);
-  $('#vehname').textContent = selVeh.icon + ' ' + selVeh.name;
+  $('#vehname').textContent = selVeh.name;
   if (player.veh){ scene.remove(player.veh.root); for (const w of player.veh.wagons) scene.remove(w.g); }
   if (samePlace){ player.veh = buildVehicle(selVeh); spawnAt(player.x, player.z, true); state.running = true; return; }
   lastCity = CITIES.includes(selPlace) ? selPlace : lastCity;
@@ -869,7 +870,8 @@ $('#bMenu').onclick = openMenu;
 $('#bCam').onclick = cycleCam;
 $('#bDay').onclick = cycleDay;
 $('#bQual').onclick = cycleQuality;
-$('#bSnd').onclick = () => { state.muted = !state.muted; sfx.mute(state.muted); $('#bSnd').textContent = state.muted ? '🔇 Muet' : '🔊 Son'; };
+$('#bSnd').onclick = () => { state.muted = !state.muted; sfx.mute(state.muted); $('#bSndL').textContent = state.muted ? 'Muet' : 'Son'; $('#bSnd').classList.toggle('on', state.muted); };
+$('#bNames').onclick = () => { state.showLabels = !state.showLabels; $('#bNames').classList.toggle('on', state.showLabels); toast(state.showLabels ? 'Noms des lieux affichés' : 'Noms des lieux cachés'); };
 
 renderMenu();
 $('#ionToken').value = savedToken(); $('#photoOn').checked = !!savedToken();
