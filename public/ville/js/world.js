@@ -1,9 +1,9 @@
 // Monde : téléchargement OpenStreetMap, bâtiments, routes, nature, eau, mobilier urbain, étiquettes
 import * as THREE from 'three';
-import { isTouch, state, scene, player, U, hash32, mulberry, pointInPoly, ringArea, toLocal, toLatLon, toast, clamp, QUALITY } from './core.js?v=27';
-import { getTextures, FACADE_STYLES } from './textures.js?v=27';
+import { isTouch, state, scene, player, U, hash32, mulberry, pointInPoly, ringArea, toLocal, toLatLon, toast, clamp, QUALITY } from './core.js?v=28';
+import { getTextures, FACADE_STYLES } from './textures.js?v=28';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { landmarkExcludes, buildLandmarks, clearLandmarks, setLandmarksVisible } from './landmarks.js?v=27';
+import { landmarkExcludes, buildLandmarks, clearLandmarks, setLandmarksVisible } from './landmarks.js?v=28';
 
 export const T = 400;                 // taille d'une tuile (m)
 const CELL = 25;                      // grille de collision
