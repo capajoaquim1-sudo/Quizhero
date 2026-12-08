@@ -2,18 +2,18 @@
 // taximètre, salon-bar de la limousine, cabine du bus avec ses rangées de sièges et ses portes, cabine du camion.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { cushionGeo, makePerson, sit } from './people.js?v=26';
+import { cushionGeo, makePerson, sit } from './people.js?v=27';
 
 /* ---------------- matières ---------------- */
 const THEMES = {
-  car:    {seat:'#2e3136', seat2:'#474b52', stitch:'#767b84', dash:'#202328', trim:'alu', carpet:'#1b1c1f', head:'#cfc8bb', door:'#2b2e33'},
+  car:    {seat:'#2e3136', seat2:'#474b52', stitch:'#767b84', dash:'#202328', trim:'alu', carpet:'#1b1c1f', head:'#cfc8bb', door:'#2b2e33', ambient:'#3d9bff'},
   sport:  {seat:'#151517', seat2:'#a3141c', stitch:'#e0262f', dash:'#111214', trim:'carbon', carpet:'#121214', head:'#1d1e21', door:'#18191b', ambient:'#ff2a2a', perf:true},
   limo:   {seat:'#e6d9bf', seat2:'#d3bf9b', stitch:'#a8916a', dash:'#2b2320', trim:'wood', carpet:'#2a221d', head:'#eee5d3', door:'#4a3a2e', ambient:'#8a5cff'},
-  taxi:   {seat:'#1d1e21', seat2:'#2c2d31', stitch:'#f5c211', dash:'#1e2024', trim:'alu', carpet:'#18191b', head:'#bdb5a6', door:'#26282c'},
-  police: {seat:'#25272b', seat2:'#30343a', stitch:'#5576c8', dash:'#1d1f23', trim:'alu', carpet:'#18191b', head:'#a9a398', door:'#24262a'},
-  bus:    {seat:'#1d3f86', seat2:'#2b55a8', stitch:'#e4b23a', dash:'#2a2d31', trim:'alu', carpet:'#43464b', head:'#e9e7e2', door:'#cfd2d6', fabric:true},
-  truck:  {seat:'#3a3f46', seat2:'#4a5058', stitch:'#7d848c', dash:'#26292d', trim:'alu', carpet:'#202225', head:'#b9b3a8', door:'#30343a', fabric:true},
-  fire:   {seat:'#2a2a2a', seat2:'#8a1a1a', stitch:'#d23a3a', dash:'#202226', trim:'alu', carpet:'#1c1c1c', head:'#9a9a9a', door:'#2e2e2e'},
+  taxi:   {seat:'#1d1e21', seat2:'#2c2d31', stitch:'#f5c211', dash:'#1e2024', trim:'alu', carpet:'#18191b', head:'#bdb5a6', door:'#26282c', ambient:'#ffb02e'},
+  police: {seat:'#25272b', seat2:'#30343a', stitch:'#5576c8', dash:'#1d1f23', trim:'alu', carpet:'#18191b', head:'#a9a398', door:'#24262a', ambient:'#4d7dff'},
+  bus:    {seat:'#1d3f86', seat2:'#2b55a8', stitch:'#e4b23a', dash:'#3a3d42', trim:'alu', carpet:'#43464b', head:'#e9e7e2', door:'#cfd2d6', fabric:true},
+  truck:  {seat:'#3a3f46', seat2:'#4a5058', stitch:'#7d848c', dash:'#3a3e44', trim:'alu', carpet:'#202225', head:'#b9b3a8', door:'#30343a', fabric:true, ambient:'#ff9a2a'},
+  fire:   {seat:'#2a2a2a', seat2:'#8a1a1a', stitch:'#d23a3a', dash:'#202226', trim:'alu', carpet:'#1c1c1c', head:'#9a9a9a', door:'#2e2e2e', ambient:'#ff3a2a'},
   tractor:{seat:'#2b2b2b', seat2:'#3a3a3a', stitch:'#555', dash:'#2f8f3a', trim:'alu', carpet:'#333', head:'#555', door:'#2f8f3a'},
   train:  {seat:'#6b4f3a', seat2:'#7d5c43', stitch:'#a07a55', dash:'#3a2f28', trim:'wood', carpet:'#2b2420', head:'#d8cdb8', door:'#5a4636'},
 };
@@ -46,6 +46,22 @@ function trimTex(kind){
   return texOf(c);
 }
 function noiseTex(base, a = 18, rep = 2){ const [c, g] = cv(128, 128); g.fillStyle = base; g.fillRect(0, 0, 128, 128); grain(g, 128, 128, a); return texOf(c, rep); }
+// petit cadran secondaire (compte-tours, pression d'air)
+const gaugeCache = new Map();
+function gaugeTex(label, max){
+  const k = label + max; if (gaugeCache.has(k)) return gaugeCache.get(k);
+  const [c, g] = cv(128, 128); g.fillStyle = '#06090d'; g.beginPath(); g.arc(64, 64, 63, 0, 7); g.fill();
+  g.strokeStyle = '#c9d6e6'; g.lineWidth = 3; g.beginPath(); g.arc(64, 64, 59, 0, 7); g.stroke();
+  g.fillStyle = '#e8f1ff'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let v = 0; v <= max; v++){
+    const a = (-225 + 270*v/max)*Math.PI/180; g.strokeStyle = v > max*.8 ? '#ff4d4d' : '#c9d6e6'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(64 + Math.cos(a)*44, 64 + Math.sin(a)*44); g.lineTo(64 + Math.cos(a)*55, 64 + Math.sin(a)*55); g.stroke();
+    if (max <= 4 || v % 2 === 0) g.fillText(v, 64 + Math.cos(a)*32, 64 + Math.sin(a)*32);
+  }
+  g.font = '11px sans-serif'; g.fillStyle = '#8fa3bd'; g.fillText(label, 64, 92);
+  const a = (-225 + 270*.3)*Math.PI/180; g.strokeStyle = '#ff3b30'; g.lineWidth = 3; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + Math.cos(a)*48, 64 + Math.sin(a)*48); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; gaugeCache.set(k, t); return t;
+}
 const matCache = new Map();
 function themeMats(id){
   if (matCache.has(id)) return matCache.get(id);
@@ -61,7 +77,7 @@ function themeMats(id){
     vent: std({color:'#0b0c0d', roughness:.5}),
     glass: new THREE.MeshStandardMaterial({color:'#a9c2d6', transparent:true, opacity:.1, roughness:.02, metalness:.1, depthWrite:false, side:THREE.DoubleSide, envMapIntensity:.8}),
     tint: new THREE.MeshStandardMaterial({color:'#101418', transparent:true, opacity:.55, roughness:.05, metalness:.2, depthWrite:false, side:THREE.DoubleSide}),
-    glow: t.ambient ? new THREE.MeshBasicMaterial({color:t.ambient, toneMapped:false}) : null,
+    glow: t.ambient ? new THREE.MeshBasicMaterial({color:t.ambient, toneMapped:false, userData:{base:new THREE.Color(t.ambient)}}) : null,
   };
   matCache.set(id, M); return M;
 }
@@ -181,7 +197,10 @@ function carInterior(T, D, out, v, spec, c, W, side, M){
     lg.font = '16px sans-serif'; lg.fillStyle = '#9fc2ff'; ['Patrouille en cours', 'Secteur centre', 'Aucune alerte'].forEach((s, k) => lg.fillText(s, 20, 80 + k*24));
     const ls = new THREE.Mesh(new THREE.PlaneGeometry(.29, .18), new THREE.MeshBasicMaterial({map:texOf(lc), toneMapped:false})); ls.position.set(0, .095, -.1); ls.rotation.x = -.25; lap.add(ls);
   }
-  if (M.glow && id === 'sport'){ for (const sd of [-1, 1]) bx(D.group, .01, .008, Lc*.7, M.glow, sd*(W/2 - .13), p.belt - .06, zc + .2); }
+  if (M.glow){   // éclairage d'ambiance : liserés lumineux sur les portières et la planche de bord
+    for (const sd of [-1, 1]) bx(D.group, .01, .008, Lc*.7, M.glow, sd*(W/2 - .13), p.belt - .06, zc + .2);
+    bx(D.group, W - .4, .004, .006, M.glow, 0, c.dashTop - .226, face - .006);
+  }
 }
 // salon de la limousine : cloison, banquettes, bar à cocktails, ciel étoilé, néons
 function limoLounge(T, D, out, v, c, W, side, M, yS, zD, fl){
@@ -309,11 +328,11 @@ function busInterior(T, D, out, v, spec, c, W, side, M, left){
 /* ---------------- cabine de camion / pompiers / tracteur / locomotive ---------------- */
 function cabInterior(T, D, out, v, spec, c, W, side, M){
   const id = spec.id, zD = c.eyeZ - .2, yS = c.eyeY - .76, fl = yS - .45;
-  const zf = c.dashZ1 + .05, zb = id === 'train' ? -1.92 : id === 'tractor' ? -1.35 : zD - .7, Wc = id === 'tractor' ? 1.45 : id === 'train' ? 1.95 : W;
+  const zf = c.dashZ1 + .05, zb = c.cabZ0 ?? (id === 'train' ? -1.92 : id === 'tractor' ? -1.35 : zD - .7), Wc = id === 'tractor' ? 1.45 : id === 'train' ? 1.95 : W;
   bx(T, Wc - .1, .04, zf - zb, M.carpet, 0, fl, (zf + zb)/2);
   bx(T, Wc - .08, .03, zf - zb, M.head, 0, c.roofY, (zf + zb)/2);
   bx(T, Wc - .08, c.roofY - fl, .05, M.door, 0, (c.roofY + fl)/2, zb);
-  const belt = c.dashTop - .05;
+  const belt = c.belt ?? c.dashTop - .05;
   for (const sd of [-1, 1]){
     bx(T, .05, belt - fl, zf - zb, M.door, sd*(Wc/2 - .05), (belt + fl)/2, (zf + zb)/2);
     bx(T, .08, .05, .5, M.seat2, sd*(Wc/2 - .1), yS + .2, zD + .15);
@@ -329,6 +348,41 @@ function cabInterior(T, D, out, v, spec, c, W, side, M){
   if (id === 'truck' || id === 'fire'){
     seat(T, M, -side, yS, zD, {floor:fl}); out.seats.push({x:-side, y:yS, z:zD + .02, rot:0, front:true});
     if (id === 'fire'){ seat(T, M, 0, yS, zD - .05, {floor:fl, w:.42}); out.seats.push({x:0, y:yS, z:zD - .03, rot:0}); }
+  }
+  if (id === 'truck' || id === 'fire'){
+    // poste de conduite de poids lourd : bloc compteurs, interrupteurs, radio, liseré lumineux
+    const dz0 = c.eyeZ + .5, sx = side, sgn = Math.sign(side || 1);
+    bx(T, .62, .04, .22, M.dash, sx, c.dashTop + .07, dz0 + .08, -.12);
+    for (const [dx, lab, mx] of [[-.19, 'x1000', 3], [.19, 'bar', 10]]){
+      const d = new THREE.Mesh(new THREE.CircleGeometry(.055, 28), new THREE.MeshBasicMaterial({map:gaugeTex(lab, mx), toneMapped:false}));
+      d.position.set(sx + dx, c.dashTop - .055, dz0 + .02); d.rotation.set(-.25, Math.PI, 0); D.push(d);
+    }
+    const tog = [new THREE.MeshStandardMaterial({color:'#d8261c', emissive:'#ff2a1a', emissiveIntensity:.5}), new THREE.MeshStandardMaterial({color:'#2bb24c', emissive:'#2bd24c', emissiveIntensity:.5}), M.chrome];
+    for (let k = 0; k < 6; k++){ const x = -sgn*(.28 + k*.07); bx(T, .04, .05, .03, M.plastic, x, c.dashTop - .2, dz0 + .135); bx(T, .016, .03, .02, tog[k % 3], x, c.dashTop - .18, dz0 + .12, .5); }
+    if (M.glow) bx(D.group, W - .5, .005, .006, M.glow, 0, c.dashTop - .27, dz0 + .145);
+    // console de toit : radio CB et rangements
+    bx(T, W - .5, .1, .32, M.dash, 0, c.roofY - .06, c.eyeZ + .3);
+    bx(T, .26, .055, .01, M.dark, 0, c.roofY - .06, c.eyeZ + .14);
+    const [rc, rg] = cv(128, 32); rg.fillStyle = '#071008'; rg.fillRect(0, 0, 128, 32); rg.fillStyle = '#5dff7a'; rg.font = 'bold 20px monospace'; rg.textBaseline = 'middle'; rg.fillText(id === 'fire' ? 'CANAL 18' : 'CB  19', 10, 17);
+    const rt = texOf(rc); rt.wrapS = rt.wrapT = THREE.ClampToEdgeWrapping; rt.repeat.set(1, 1);
+    const rd = new THREE.Mesh(new THREE.PlaneGeometry(.12, .03), new THREE.MeshBasicMaterial({map:rt, toneMapped:false})); rd.position.set(-.05, c.roofY - .06, c.eyeZ + .134); rd.rotation.y = Math.PI; D.push(rd);
+    if (id === 'truck'){
+      // petit canard en plastique sur la planche de bord
+      const yel = new THREE.MeshStandardMaterial({color:'#ffd21a', roughness:.4}), dx = -sgn*.55, dzz = dz0 + .2, dy = c.dashTop - .02;
+      const body = new THREE.Mesh(new THREE.SphereGeometry(.045, 16, 12), yel); body.scale.set(1, .8, 1.25); body.position.set(dx, dy + .035, dzz); D.push(body);
+      const hd = new THREE.Mesh(new THREE.SphereGeometry(.028, 14, 10), yel); hd.position.set(dx, dy + .085, dzz - .03); D.push(hd);
+      const bk = new THREE.Mesh(new THREE.ConeGeometry(.012, .03, 10), new THREE.MeshStandardMaterial({color:'#ff7a12'})); bk.rotation.x = -Math.PI/2; bk.position.set(dx, dy + .08, dzz - .062); D.push(bk);
+      for (const e of [-1, 1]){ const ey = new THREE.Mesh(new THREE.SphereGeometry(.005, 6, 4), M.dark); ey.position.set(dx + e*.012, dy + .095, dzz - .052); D.push(ey); }
+    } else {
+      // commandes de la sirène et des gyrophares
+      const pb = new THREE.Group(); pb.position.set(-sgn*.32, c.dashTop + .0, dz0 + .1); pb.rotation.x = -.5; D.push(pb);
+      bx(pb, .3, .02, .14, M.dark, 0, 0, 0);
+      [['#ff2a1a', -.1], ['#2a5cff', -.035], ['#ffb02e', .035], ['#ffffff', .1]].forEach(([col, x]) => bx(pb, .05, .02, .05, new THREE.MeshStandardMaterial({color:col, emissive:col, emissiveIntensity:.6}), x, .015, 0));
+      // casque de pompier posé sur le siège du milieu
+      const hm = new THREE.Mesh(new THREE.SphereGeometry(.14, 18, 12, 0, Math.PI*2, 0, Math.PI/2), new THREE.MeshStandardMaterial({color:'#e8e0c8', roughness:.4, metalness:.2}));
+      hm.position.set(-sgn*.85, c.dashTop - .03, dz0 + .26); D.push(hm);
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(.19, .19, .012, 20), hm.material); br.position.copy(hm.position); D.push(br);
+    }
   }
   if (id === 'train'){
     // manettes en laiton de la locomotive
@@ -358,7 +412,7 @@ function mergeInto(target, T){
 
 /* ---------------- point d'entrée ---------------- */
 export function buildInterior(v, spec, c, W, side, g, gIn, left){
-  const M = themeMats(spec.id), T = new THREE.Group(), out = {seats:[]};
+  const M = themeMats(spec.id), T = new THREE.Group(), out = {seats:[], glow:M.glow};
   const D = [], dyn = new THREE.Group(); D.group = dyn; D.inside = []; g.add(dyn);
   if (v.prof) carInterior(T, D, out, v, spec, c, W, side, M);
   else if (spec.id === 'bus') busInterior(T, D, out, v, spec, c, W, side, M, left);
@@ -369,10 +423,12 @@ export function buildInterior(v, spec, c, W, side, g, gIn, left){
   // écran central (radar de recul, navigation, radio)
   const [sc, sg] = cv(512, 288), st = texOf(sc); st.wrapS = st.wrapT = THREE.ClampToEdgeWrapping; st.repeat.set(1, 1);
   const dz0 = c.eyeZ + .5, big = spec.id === 'bus' || spec.id === 'truck' || spec.id === 'fire';
-  const sx = c.center ? .32 : 0, sw = big ? .34 : .27;
-  bx(dyn, sw + .02, sw*.58 + .02, .02, M.dark, sx, c.dashTop + .05, dz0 + .115, .25);
+  // dans les grands véhicules, l'écran est rapproché du conducteur et tourné vers lui
+  const sgn = Math.sign(side || 1), sx = c.center ? .32 : big ? side - sgn*.27 : 0, sw = big ? .3 : .27, ry = big ? -sgn*.35 : 0;
+  const sy = c.dashTop + (big ? .1 : .05), sz = dz0 + (big ? .06 : .102);
+  const fr = bx(dyn, sw + .02, sw*.58 + .02, .02, M.dark, 0, 0, 0); fr.rotation.order = 'YXZ'; fr.rotation.set(.25, ry, 0); fr.position.set(sx + Math.sin(ry)*.013, sy, sz + Math.cos(ry)*.013);
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw*.5625), new THREE.MeshBasicMaterial({map:st, toneMapped:false}));
-  scr.position.set(sx, c.dashTop + .05, dz0 + .102); scr.rotation.set(.25, Math.PI, 0); dyn.add(scr);
+  scr.rotation.order = 'YXZ'; scr.position.set(sx, sy, sz); scr.rotation.set(-.25, Math.PI + ry, 0); dyn.add(scr);
   out.screen = {c:sc, g:sg, t:st};
   // le conducteur, visible depuis l'extérieur à travers les vitres
   const look = spec.id === 'bus' ? {shirt:'#8fb3d9', pants:'#2d3e66', hair:'#3b2416', hat:null} : spec.id === 'police' ? {shirt:'#1f3a6e', pants:'#1f2329', hair:'#2a1b12', hat:'#1a2a4a'} :
@@ -450,4 +506,45 @@ export function drawScreen(o, d){
     g.textAlign = 'right'; g.fillStyle = '#e8edf2'; g.font = '600 24px sans-serif'; g.fillText((d.speed ?? 0) + ' km/h', Wd - 24, Hd - 32);
   }
   t.needsUpdate = true;
+}
+
+/* ---------------- poste de pilotage de la moto ---------------- */
+// guidon qui tourne, poignées, gants, rétroviseurs, écran couleur, petite bulle, fourche
+export function buildMoto(v, g, color){
+  const M = themeMats('sport'), out = {mirrors:[]};
+  const rub = new THREE.MeshStandardMaterial({color:'#121214', roughness:.9}), glove = new THREE.MeshStandardMaterial({color:'#1e2a44', roughness:.8});
+  const body = new THREE.MeshPhysicalMaterial({color, metalness:.5, roughness:.3, clearcoat:1});
+  const bars = new THREE.Group(); bars.position.set(0, 1.27, .52); g.add(bars); out.bars = bars;
+  // fourche et té de fourche
+  for (const s of [-1, 1]){ const f = cyl(bars, .022, .62, M.chrome, s*.1, -.28, .08, -.32); f.rotation.x = -.32; }
+  bx(bars, .3, .03, .1, M.dark, 0, .0, .0);
+  // guidon, poignées, leviers, gants
+  cyl(bars, .014, .62, M.dark, 0, .04, -.07, 0, Math.PI/2);
+  for (const s of [-1, 1]){
+    cyl(bars, .016, .05, M.dark, s*.06, .02, -.05);
+    cyl(bars, .021, .12, rub, s*.29, .04, -.07, 0, Math.PI/2);
+    const lv = bx(bars, .16, .008, .02, M.chrome, s*.25, .045, -.0); lv.rotation.y = -s*.15;
+    const h = cu(bars, .1, .06, .11, glove, s*.29, .065, -.08, 0, .5); h.rotation.z = -s*.15;
+    cu(bars, .04, .035, .06, glove, s*.25, .07, -.12, 0, .5);
+    // rétroviseurs sur leurs tiges
+    beam(bars, new THREE.Vector3(s*.22, .05, -.05), new THREE.Vector3(s*.3, .27, .02), .012, M.dark);
+    bx(bars, .14, .085, .04, M.dark, s*.31, .3, .03);
+    const mg = new THREE.Mesh(new THREE.PlaneGeometry(.125, .07), new THREE.MeshStandardMaterial({color:'#9fb4c8', metalness:1, roughness:.05}));
+    mg.position.set(s*.31, .3, .008); mg.rotation.y = Math.PI; bars.add(mg); out.mirrors.push(mg);
+  }
+  // tableau de bord : écran couleur dans son carénage
+  const cl = new THREE.Group(); cl.position.set(0, .13, .03); cl.rotation.x = -.55; bars.add(cl);
+  bx(cl, .25, .16, .05, body, 0, 0, .02);
+  bx(cl, .23, .14, .01, M.dark, 0, 0, -.006);
+  const [sc, sg] = cv(512, 288), st = texOf(sc); st.wrapS = st.wrapT = THREE.ClampToEdgeWrapping; st.repeat.set(1, 1);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.21, .118), new THREE.MeshBasicMaterial({map:st, toneMapped:false})); scr.position.z = -.012; scr.rotation.y = Math.PI; cl.add(scr);
+  out.screen = {c:sc, g:sg, t:st};
+  // voyants
+  [['#2bd24c', -.08], ['#2a7cff', -.04], ['#ffb02e', .04], ['#ff2a1a', .08]].forEach(([c2, x]) => bx(cl, .018, .01, .006, new THREE.MeshBasicMaterial({color:c2, toneMapped:false}), x, .08, -.008));
+  // petite bulle teintée
+  const bub = new THREE.Mesh(new THREE.PlaneGeometry(.3, .2), M.tint); bub.position.set(0, .32, .14); bub.rotation.x = -.35; bars.add(bub);
+  bx(bars, .3, .015, .015, body, 0, .225, .105, -.35);
+  // aiguille fictive (la vitesse est affichée sur l'écran)
+  out.needle = new THREE.Group(); g.add(out.needle);
+  return out;
 }

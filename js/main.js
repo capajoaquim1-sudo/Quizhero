@@ -7,18 +7,18 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js?v=26';
+import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js?v=27';
 import { tiles, T, MS, pumpTiles, loadTile, preloadArea, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
-  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js?v=26';
-import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js?v=26';
-import { updateLandmarks } from './landmarks.js?v=26';
-import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js?v=26';
-import { getTextures } from './textures.js?v=26';
-import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js?v=26';
+  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js?v=27';
+import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js?v=27';
+import { updateLandmarks } from './landmarks.js?v=27';
+import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js?v=27';
+import { getTextures } from './textures.js?v=27';
+import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js?v=27';
 setDriveSide(() => state.driveLeft);
-import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js?v=26';
-import { initRide, updateRide, rideVehicle, rideEvent, rideNav, rideMarkers, rideMusic, togglePanel, focusChat, rideStop } from './ride.js?v=26';
-import { drawScreen } from './interior.js?v=26';
+import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js?v=27';
+import { initRide, updateRide, rideVehicle, rideEvent, rideNav, rideMarkers, rideMusic, togglePanel, focusChat, rideStop } from './ride.js?v=27';
+import { drawScreen } from './interior.js?v=27';
 
 const CITIES = [
   {id:'geneve',   name:'Genève',        flag:'🇨🇭', lat:46.2036, lon:6.1452,   tz:'Europe/Zurich',     ds:'Rues Basses'},
@@ -60,6 +60,8 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, .3, 9000)
 scene.fog = new THREE.FogExp2('#b8cde0', .0011);
 
 const hemi = new THREE.HemisphereLight('#cfe3ff', '#5b5a4e', .5); scene.add(hemi);
+// plafonnier : la nuit, l'habitacle reste visible (toujours dans la scène pour ne pas recompiler les matériaux)
+const cabLamp = new THREE.PointLight('#ffe2b8', 0, 3.4, 2); scene.add(cabLamp);
 const sun = new THREE.DirectionalLight('#fff1dc', 3.2);
 sun.shadow.bias = -.0006; sun.shadow.normalBias = .12;
 Object.assign(sun.shadow.camera, {left:-130, right:130, top:130, bottom:-130, near:10, far:900});
@@ -174,8 +176,8 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   switch (e.code){
     case 'KeyC': cycleCam(); break;
-    case 'KeyR': state.radarOn = !state.radarOn; toast(state.radarOn ? '📡 Radar activé' : '📡 Radar désactivé'); break;
-    case 'KeyL': state.lights = !(state.lights ?? state.dayF < .5); toast(state.lights ? '💡 Phares allumés' : '💡 Phares éteints'); break;
+    case 'KeyR': state.radarOn = !state.radarOn; toast(state.radarOn ? 'Bips du radar activés' : 'Bips du radar désactivés'); break;
+    case 'KeyL': state.lights = !(state.lights ?? state.dayF < .5); toast(state.lights ? 'Phares allumés' : 'Phares éteints'); break;
     case 'KeyN': cycleDay(); break;
     case 'KeyM': state.bigMap = !state.bigMap; resizeMap(); break;
     case 'KeyT': backToRoad(); break;
@@ -438,7 +440,7 @@ function camTarget(){
     case 1: return [P.x - fx*8, 70, P.z - fz*8, P.x, 0, P.z];
     case 2: if (P.veh?.cockpit){
       const e = P.veh.cockpit.eye, c = Math.cos(P.h), s = Math.sin(P.h), ex = P.x + e.x*c + e.z*s, ez = P.z - e.x*s + e.z*c, a = P.h + LOOK.yaw, f2x = Math.sin(a), f2z = Math.cos(a);
-      return [ex, e.y, ez, ex + f2x*30 + (Math.sin(a + P.steer*.6) - f2x)*12, e.y - 1.1 + pu*30, ez + f2z*30 + (Math.cos(a + P.steer*.6) - f2z)*12];
+      return [ex, e.y, ez, ex + f2x*30 + (Math.sin(a + P.steer*.6) - f2x)*12, e.y - P.veh.cockpit.look + pu*30, ez + f2z*30 + (Math.cos(a + P.steer*.6) - f2z)*12];
     }
     { const hy = {bus:2.4, truck:2.6, fire:2.6, train:2.6, tractor:2.4, moto:1.75}[sp.id] ?? 1.22;
       const fwd = {moto:.1, train:-1, tractor:-.6}[sp.id] ?? sp.len*.04;
@@ -471,8 +473,13 @@ function updateCamera(dt){
     for (const m of player.veh.hideInside || []) m.visible = !inside;
     document.body.classList.toggle('inside', !!inside);
     if (ck.wheel) ck.wheel.rotation.z = -player.steer*5.5;
+    if (ck.bars) ck.bars.rotation.y = player.steer*1.1;
+    ck.ig.localToWorld(cabLamp.position.copy(ck.lamp));
+    cabLamp.intensity = state.night*(inside ? 2.4 : 1.4)*(state.vehicle.id === 'bus' ? 1.8 : 1)*(ck.lampK ?? 1);
+    cabLamp.distance = state.vehicle.id === 'bus' ? 7 : 3.4;
+    if (ck.glow) ck.glow.color.copy(ck.glow.userData.base).multiplyScalar(.35 + .65*state.night);
     ck.needle.rotation.z = -(-135 + 270*Math.min(1, Math.abs(player.v)*3.6/ck.maxKmh))*Math.PI/180;
-  }
+  } else cabLamp.intensity = 0;
 }
 
 /* =========================== SON =========================== */
