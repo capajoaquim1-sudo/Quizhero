@@ -7,18 +7,18 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js?v=31';
+import { $, clamp, isTouch, state, scene, player, U, QUALITY, toast, pointInPoly } from './core.js?v=32';
 import { tiles, T, MS, pumpTiles, loadTile, preloadArea, nearby, rayStatic, raySegs, inWater, clearWorld, startWorld, loadCityWater,
-  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js?v=31';
-import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js?v=31';
-import { updateLandmarks } from './landmarks.js?v=31';
-import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js?v=31';
-import { getTextures } from './textures.js?v=31';
-import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js?v=31';
+  roadNet, updateWorld, updateLabels, worldMaterials, tileKey, setOsmVisible, setWeatherLook } from './world.js?v=32';
+import { photo, startPhoto, stopPhoto, updatePhoto, groundAt, lowestAround, checkToken, savedToken, saveToken, attributions, photoStatus, photoDebug } from './photo.js?v=32';
+import { updateLandmarks } from './landmarks.js?v=32';
+import { VEHICLES, buildVehicle, setDriveSide } from './vehicles.js?v=32';
+import { getTextures } from './textures.js?v=32';
+import { W, fetchWeather, cycleWeather, weatherLabel, updateWeather } from './weather.js?v=32';
 setDriveSide(() => state.driveLeft);
-import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js?v=31';
-import { initRide, updateRide, rideVehicle, rideEvent, rideNav, rideMarkers, rideMusic, togglePanel, focusChat, rideStop } from './ride.js?v=31';
-import { drawScreen } from './interior.js?v=31';
+import { updateNpc, clearNpc, carObstacles, bumpCar, setNpcHooks, pedList } from './npc.js?v=32';
+import { initRide, updateRide, rideVehicle, rideEvent, rideNav, rideMarkers, rideMusic, togglePanel, focusChat, rideStop } from './ride.js?v=32';
+import { drawScreen } from './interior.js?v=32';
 
 const CITIES = [
   {id:'geneve',   name:'Genève',        flag:'🇨🇭', lat:46.2036, lon:6.1452,   tz:'Europe/Zurich',     ds:'Rues Basses'},

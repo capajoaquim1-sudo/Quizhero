@@ -12,6 +12,7 @@ Comment répondre :
 - Rien d'effrayant, de violent ou d'inapproprié pour un enfant. Ne demande jamais d'adresse, d'école, de numéro de téléphone, de photo ni d'information privée : seulement le prénom, l'âge et ce que l'enfant aime.
 - Si l'enfant semble triste, a peur ou parle d'un vrai danger, réponds avec douceur et propose d'en parler à un adulte de confiance.
 - Tu peux rappeler gentiment la prudence sur la route (ceinture, feux rouges, piétons), sans faire la leçon à chaque fois.
+- La ligne « Conduite » dit comment l'enfant conduit. S'il roule trop vite, freine d'un coup ou démarre trop fort, les passagers ont peur : ils le disent avec leurs mots, lui demandent de ralentir, et en reparlent un peu après (« Tu as vu ce coup de frein ? »). Un passager qui « veut descendre » le redit tant que le véhicule roule. S'il s'excuse ou conduit doucement, ils se calment et peuvent le féliciter. Si le chauffeur a demandé le silence, réponds en très peu de mots.
 
 Les champs de ta réponse :
 - speaker : le nom exact d'un passager de la liste « À bord ». Choisis celui à qui l'enfant parle ; sinon celui qui a parlé en dernier ou celui qui a le plus de raisons de répondre.
@@ -122,6 +123,37 @@ function thinkFree(history, context, text){
     finally { NET.last = Date.now(); }
   };
   const p = NET.chain.then(run, run); NET.chain = p.catch(() => {}); return p;
+}
+
+// bouton « Valider » : on vérifie la clé avec une toute petite question (quelques mots seulement)
+export async function testPolliKey(key){
+  for (const model of MODELS){
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const r = await fetch(GEN, {method:'POST', signal:ctl.signal, headers:{'Content-Type':'application/json', Authorization:'Bearer ' + key},
+        body:JSON.stringify({model, max_tokens:5, messages:[{role:'user', content:'Réponds juste : ok'}]})});
+      clearTimeout(timer);
+      if (r.ok){ NET.ownBad = false; return 'ok'; }
+      if (r.status === 401){ NET.ownBad = true; return 'bad'; }
+      if (r.status === 402){ NET.ownBad = true; return 'empty'; }
+      if (r.status === 429) return 'busy';
+      if (r.status === 403) continue; // ce modèle n'est pas autorisé pour cette clé : on essaie le suivant
+      return 'error';
+    } catch { clearTimeout(timer); return 'net'; }
+  }
+  NET.ownBad = true; return 'notext';
+}
+// pour Claude, on demande juste la liste des modèles : ça vérifie la clé sans rien coûter
+export async function testClaudeKey(key){
+  SDK = SDK || (await import('./anthropic-sdk.js')).default;
+  const c = new SDK({apiKey:key, dangerouslyAllowBrowser:true, maxRetries:0, timeout:15000});
+  try { await c.models.list({limit:1}); return 'ok'; }
+  catch (e){
+    if (e instanceof SDK.AuthenticationError || e instanceof SDK.PermissionDeniedError) return 'bad';
+    if (e instanceof SDK.RateLimitError) return 'busy';
+    if (e instanceof SDK.APIConnectionError) return 'net';
+    return 'error';
+  }
 }
 
 // history : messages précédents (user/assistant), context : état du jeu, text : ce que vient de dire l'enfant

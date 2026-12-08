@@ -208,8 +208,12 @@
   .rp-key input:focus{outline:none;border-color:rgba(242,194,48,.6)}
   .rp-key button{height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--h-line);background:none;color:var(--h-t2);font:500 13px Barlow,system-ui,sans-serif}
   .rp-key button[hidden]{display:none}
-  #rpAiNote,#rpPolliNote{margin:0;font-size:12px;line-height:1.4;color:var(--h-t3)}
-  #rpPolliNote:empty{display:none}
+  .rp-key button.ok{background:var(--h-acc);border-color:var(--h-acc);color:#1b1b1d;font-weight:600}
+  .rp-key button.ok:disabled{opacity:.75;cursor:default}
+  .rp-key button.ok.done{background:none;color:var(--h-acc);border-color:rgba(242,194,48,.5);opacity:1}
+  #rpAiNote,#rpPolliNote,#rpKeyNote{margin:0;font-size:12px;line-height:1.4;color:var(--h-t3)}
+  #rpPolliNote:empty,#rpKeyNote:empty{display:none}
+  .rp-help #rpKeyNote{margin-top:6px}
   .rp-help{border:1px solid var(--h-line);border-radius:10px;padding:0 10px;background:var(--h-s2)}
   .rp-help summary{cursor:pointer;padding:9px 0;font-weight:500;color:var(--h-t1);list-style-position:inside}
   .rp-help summary::marker{color:var(--h-acc)}
@@ -496,6 +500,6 @@
 <div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div><div id="ovbar" hidden><i></i></div></div>
 
 <script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
-<script type="module" src="./js/main.js?v=31"></script>
+<script type="module" src="./js/main.js?v=32"></script>
 </body>
 </html>

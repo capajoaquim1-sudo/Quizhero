@@ -1,15 +1,15 @@
 // Passagers : la famille qu'on invite, les clients du taxi, la ligne de bus, et la conversation à la voix ou par écrit
 import * as THREE from 'three';
-import { $, state, player, scene, toast, isTouch } from './core.js?v=31';
-import { tiles, roadNet, insideAnyBuilding } from './world.js?v=31';
-import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=31';
-import { drawMeter, drawBusScreen } from './interior.js?v=31';
-import { think, getKey, setKey, getPolliKey, setPolliKey, ownKeyBad } from './brain.js?v=31';
+import { $, state, player, scene, toast, isTouch } from './core.js?v=32';
+import { tiles, roadNet, insideAnyBuilding } from './world.js?v=32';
+import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook, sitArms } from './people.js?v=32';
+import { drawMeter, drawBusScreen } from './interior.js?v=32';
+import { think, getKey, setKey, getPolliKey, setPolliKey, ownKeyBad, testPolliKey, testClaudeKey } from './brain.js?v=32';
 
 let H = {};
 const R = {pax:[], walkers:[], waiting:[], mode:null, job:null, trip:null, offer:null, riddle:null, bus:null,
   family:new Set(), want:new Set(), leave:new Set(), log:[], voiceOn:true, t:0, nextChat:25, cool:{}, seen:new Set(), money:0, userName:null, music:null,
-  memo:{}, ask:null, friendsOn:true, aiOn:false, chatOn:true, aiHist:[], aiBusy:null};
+  memo:{}, ask:null, friendsOn:true, aiOn:false, chatOn:true, aiHist:[], aiBusy:null, keyCheck:{}};
 try {
   R.money = +localStorage.getItem('pt_money') || 0; R.voiceOn = localStorage.getItem('pt_voice') !== '0';
   R.userName = localStorage.getItem('pt_name') || null; R.memo = JSON.parse(localStorage.getItem('pt_memo') || '{}') || {}; R.friendsOn = localStorage.getItem('pt_friends') !== '0';
@@ -19,6 +19,8 @@ try {
 const savePrefs = () => { try { if (R.userName) localStorage.setItem('pt_name', R.userName); localStorage.setItem('pt_memo', JSON.stringify(R.memo)); } catch {} };
 const saveMoney = () => { try { localStorage.setItem('pt_money', R.money.toFixed(2)); } catch {} };
 const pick = a => a[Math.floor(Math.random()*a.length)];
+// comme pick, mais sans reprendre une phrase qu'on vient d'entendre (deux passagers ne disent pas la même chose)
+function fresh(a, f = x => x){ const recent = new Set(R.log.slice(-8).map(m => m.text)), ok = a.filter(l => !recent.has(f(l))); return pick(ok.length ? ok : a); }
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’`]/g, "'").replace(/\s+/g, ' ').trim();
 const cool = (k, s) => { if ((R.cool[k] || 0) > R.t) return false; R.cool[k] = R.t + s; return true; };
 
@@ -141,6 +143,19 @@ function playerSays(text){
   let to = talkers.find(q => { const n = norm(q.per.name).replace(/^(le|la|ton|ta|monsieur|madame|une|un) /, ''); return n.length > 2 && t.includes(n.split(' ')[0]); });
   const people = talkers.filter(q => !q.p.dog);
   if (!to) to = people.find(q => q.per === R.lastSpeaker) || (people.length ? pick(people) : pick(talkers));
+  // « Chut ! », « Taisez-vous ! » : plus de bavardage pendant 3 minutes (ils répondent quand même si on leur parle)
+  if (QUIET_RE.test(t)){
+    R.quietUntil = R.t + 180; const q = people.includes(to) ? to : people[0] || to;
+    setTimeout(() => say(q.per, quietReply(q.per, t)), 500); return;
+  }
+  if (TALK_RE.test(t) && R.t < (R.quietUntil || 0)){ R.quietUntil = 0; setTimeout(() => say(to.per, 'Chouette ! Alors, on parle de quoi ?'), 500); return; }
+  // « Pardon, je vais ralentir » : les passagers qui avaient peur se calment
+  const scared = talkers.filter(q => (q.fear || 0) >= .8 || q.wantsOut).sort((a, b) => b.fear - a.fear);
+  if (SORRY_RE.test(t) && scared.length){
+    calmDown(); R.apologyAt = R.t;
+    if (aiActive()) return aiTalk(text, scared[0]);
+    setTimeout(() => say(scared[0].per, sorryReply(scared[0].per)), 500); return;
+  }
   // avec l'IA, Claude répond, sauf pour les petits jeux du moteur (devinette, « on y va ? »)
   if (aiActive() && !(R.riddle && R.riddle.who === to.per) && !(R.offer && (YES.test(t) || NO.test(t)))) return aiTalk(text, to);
   // « Bonjour Maman, tu me racontes une blague ? » : on dit bonjour puis on répond au reste
@@ -433,6 +448,8 @@ function aiContext(to){
     `Véhicule : ${VEH_NAME[sp.id] || sp.name || 'une voiture'}, ${Math.round(Math.abs(player.v)*3.6)} km/h`,
     `Moment : ${state.night > .5 ? 'la nuit' : 'le jour'}${H.weather?.() ? ', météo : ' + H.weather() : ''}`,
     `Activité : ${mode}${dest ? ', on va à ' + dest.name : ''}`,
+    driveLine(),
+    R.log.length ? `Derniers messages : ${R.log.slice(-5).filter(m => m.who).map(m => `${m.who} : « ${m.text} »`).join(' / ')}` : '',
     `Chauffeur : ${R.userName || 'prénom inconnu'}${likes ? ' (' + likes + ')' : ''}`,
     `À bord : ${talkers.map(q => `${q.per.name} (${describe(q.per)})`).join(' ; ') || 'personne'}`,
     to ? `L'enfant s'adresse sans doute à : ${to.per.name}` : '',
@@ -478,7 +495,8 @@ async function aiTalk(text, to, quiet = false){
 }
 // petites phrases spontanées pendant le trajet
 function chatter(){
-  const talkers = R.pax.filter(q => !q.walking); if (!talkers.length) return;
+  const talkers = R.pax.filter(q => !q.walking); if (!talkers.length || quiet()) return;
+  if (afterTalk(talkers)) return;
   const pp = pick(talkers), per = pp.per, k = per.kind, fam = !!FAMILY.find(f => f.id === per.id);
   if (per.dog) return say(per, pick(['Ouaf !', 'Wouf wouf ! (il regarde par la fenêtre)']));
   const p = nearPoi(90, q => q.prio >= 2 && !R.seen.has(q.name));
@@ -503,7 +521,10 @@ function chatter(){
   else if (k === 'teen') lines.push('Tu peux mettre de la musique ?', 'Elle est trop belle cette voiture.', 'Je peux conduire après ? Non ? Dommage.');
   else if (k === 'old') lines.push('De mon temps, il n’y avait pas autant de voitures !', 'Tu conduis aussi bien que ton grand-père.', 'Quelle jolie balade, merci mon trésor.');
   else lines.push('Tu conduis vraiment bien, bravo !', 'N’oublie pas les clignotants dans les virages.', 'Quelle belle journée pour une balade !');
-  say(per, pick(lines));
+  // juste après une frayeur, pas de « tu conduis bien » ni de « plus vite »
+  const shaken = (pp.fear || 0) >= .6 || (R.scare && R.t - R.scare.t < 120);
+  const ok = shaken ? lines.filter(l => !/conduis (vraiment )?bien|prudemment|conduit bien|aussi bien que|Plus vite/.test(l)) : lines;
+  say(per, fresh(ok.length ? ok : lines));
 }
 
 /* ---------------- sièges, marche, montée et descente ---------------- */
@@ -588,7 +609,7 @@ function processFamily(){
     R.want.delete(id);
     const d = doorFor(seat), c = curbSide(), from = toWorld(c*(state.vehicle.wid/2 + 6), seat.z - 3 - k*1.2);
     if (insideAnyBuilding(from.x, from.z)) Object.assign(from, toWorld(c*(state.vehicle.wid/2 + 2.5), seat.z - 5 - k));
-    board(per, seat, from, () => say(per, pick(per.dog ? ['Ouaf ouaf ! (il saute sur le siège)'] : [`Coucou ${R.userName || per.you} ! Je monte !`, 'C’est parti pour la balade !', 'Attache bien ta ceinture !', 'Youpi, une balade !'])), k*.9);
+    board(per, seat, from, () => say(per, fresh(per.dog ? ['Ouaf ouaf ! (il saute sur le siège)'] : [`Coucou ${R.userName || per.you} ! Je monte !`, 'C’est parti pour la balade !', 'Attache bien ta ceinture !', 'Youpi, une balade !'])), k*.9);
     k++;
   }
   for (const id of [...R.leave]){
@@ -837,18 +858,204 @@ export function rideEvent(kind, val = 0){
   const talkers = R.pax.filter(q => !q.walking); if (!talkers.length) return;
   if (kind === 'bump' && val > 2.5){
     if (R.job?.stage === 'ride') R.job.bumps++;
+    for (const q of talkers){ q.fear = Math.min(3, (q.fear || 0) + .35*sensOf(q)*Math.min(2, val/6)); if (!q.p.dog) q.p.brace = 1; }
+    R.scare = {t:R.t, kind:'bump', n:0};
     if (cool('bump', 3)){ const q = pick(talkers); say(q.per, q.per.dog ? 'Ouaf ! Ouaf !' : pick(['Aïe !', 'Oh là là, attention !', 'Ouille ! Doucement !', 'Hé, on a cogné !'])); }
   }
   if (kind === 'horn' && cool('horn', 20)){ const q = pick(talkers); say(q.per, q.per.dog ? 'Wouf !' : q.per.kind === 'kid' ? 'Pouet pouet ! Hihi !' : 'Pourquoi tu klaxonnes ?'); }
 }
-function speedCheck(dt){
-  const lim = H.speedLimit?.() || 0, v = Math.abs(player.v)*3.6;
-  R.over = lim && v > lim + 12 ? (R.over || 0) + dt : 0;
-  if (R.over > 3 && cool('speed', 30)){
-    const q = R.pax.filter(q => !q.walking && !q.p.dog); if (!q.length) return;
-    const per = pick(q).per;
-    say(per, per.kind === 'kid' ? 'Waouh, trop vite ! Mais c’est limité à ' + lim + ' ici !' : `Attention, c’est limité à ${lim} ici !`);
+/* ---------------- conduite : les passagers sentent les freinages, les démarrages et la vitesse ---------------- */
+const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
+const isFam = per => !!FAMILY.find(f => f.id === per.id);
+const quiet = () => R.t < (R.quietUntil || 0);
+const limitNow = () => H.speedLimit?.() || 50;
+const FEAR_AT = [.6, 1.3, 1.9, 2.4];
+const levelOf = f => f >= 2.4 ? 4 : f >= 1.9 ? 3 : f >= 1.3 ? 2 : f >= .6 ? 1 : 0;
+// chacun a peur plus ou moins vite : Mamie et Papi tout de suite, le monsieur pressé beaucoup moins
+function sensOf(q){
+  if (q.sens) return q.sens;
+  const per = q.per, k = per.kind;
+  const base = per.dog ? 1 : (k === 'old' || per.type === 'mamie' || per.old) ? 1.4 : per.type === 'presse' ? .7 : per.vip ? .9 : k === 'teen' ? .75 : k === 'kid' ? .85 : 1;
+  return q.sens = base*(.88 + Math.random()*.24);
+}
+const catOf = per => per.dog ? 'dog' : per.kind === 'bus' ? 'bus' : per.vip ? 'vip' : per.type === 'presse' ? 'presse' : per.kind === 'kid' ? 'kid' : per.kind === 'teen' ? 'teen' : (per.kind === 'old' || per.type === 'mamie' || per.old) ? 'old' : per.kind === 'client' ? 'client' : 'any';
+const gen = (per, t) => t.replace(/\{e\}/g, per.female ? 'e' : '').replace(/\{il\}/g, per.female ? 'elle' : 'il');
+function lineFrom(T, per, vars = {}){
+  const c = catOf(per), arr = T[c] || (per.kind === 'client' && T.client) || T.any;
+  const sub = l => gen(per, l).replace(/\{lim\}/g, vars.lim ?? '').replace(/\{v\}/g, vars.v ?? '');
+  return sub(fresh(arr, sub));
+}
+const FEAR_TXT = {
+  1: {kid:['Waouh, ça va vite ! Trop bien !', 'Plus vite, plus vite ! Hihi… enfin, pas trop.'], teen:['Ouah, ça décoiffe !', 'Pas mal, la vitesse… mais tu vas un peu vite, là.'],
+      old:['Pas si vite, mon petit, j’ai le cœur fragile !', 'Doucement, doucement, on n’est pas pressés.'], presse:['Parfait, plus vite, je suis en retard !'],
+      vip:['Hé, doucement, ma coiffure !'], bus:['Chauffeur, vous allez un peu vite !', 'Ça secoue, dans ce bus !'], dog:['Wouf ? (il dresse les oreilles)'],
+      any:['Tu ne vas pas un peu vite, là ?', 'Doucement, c’est limité à {lim} ici.']},
+  2: {kid:['J’ai un peu peur… tu peux ralentir ?', 'Ça va trop vite ! Je n’aime plus ça !'], teen:['Euh… là, ça fait peur. Ralentis !'],
+      old:['Au secours ! Ralentis, ralentis !', 'Oh là là, mon cœur ! Moins vite, s’il te plaît !'], presse:['Euh… quand même, pas si vite !'],
+      bus:['On va trop vite ! Il y a des enfants dans ce bus !', 'Chauffeur ! Ralentissez, s’il vous plaît !', 'Je me tiens à la barre, ça va beaucoup trop vite !'],
+      dog:['Kaï kaï ! (il se cache sous le siège)'], any:['Ralentis, s’il te plaît ! On va beaucoup trop vite !', 'Trop vite ! C’est limité à {lim}, et on est à {v} !']},
+  3: {kid:['J’ai peur ! Ralentis, s’il te plaît !', 'Je veux pas aller si vite ! J’ai peur !'], bus:['Si vous ne ralentissez pas, je descends du bus !', 'Tout le monde a peur dans ce bus !'],
+      dog:['Kaï ! Kaï ! (il tremble)'], any:['J’ai vraiment peur ! Si tu ne ralentis pas, je descends !', 'Stop ! Ça devient dangereux, ralentis tout de suite !']},
+  4: {bus:['Arrêtez le bus ! Je veux descendre !', 'Stop ! Ouvrez les portes, je descends !'], client:['Arrêtez-vous ! Je descends ici !'],
+      dog:['Ouaf ! Ouaf ! (il gratte la porte pour sortir)'], any:['Arrête-toi tout de suite ! Je veux descendre !', 'Stop ! J’ai trop peur, je veux descendre !']},
+};
+const NAG = {bus:['Chauffeur ! Arrêtez-vous, je veux descendre !'], dog:['Ouaf ! (il gratte encore la porte)'], any:['Arrête-toi, s’il te plaît ! Je veux descendre !', 'Tu ne m’écoutes pas ? Arrête-toi !', 'Stop ! Je veux sortir !']};
+const JOLT = {
+  brake:{kid:['Aaaah ! Hihi… non, en fait, j’ai eu peur !', 'Ouille ! J’ai failli me cogner !'], old:['Mon Dieu ! Mes lunettes ont failli tomber !', 'Ouh là ! Doucement les freins !'],
+         bus:['Ouh ! Tout le monde a failli tomber !', 'Aïe ! Mon sac est tombé par terre !', 'Hé ! Doucement les freins, chauffeur !'], dog:['Kaï ! (il glisse du siège)'],
+         any:['Aaaah !', 'Ouh là ! On a freiné d’un coup !', 'Hé ! Doucement les freins !', 'Oh là là, j’ai eu peur !']},
+  launch:{kid:['Waaah ! Comme une fusée !', 'Waouh ! Je suis collé{e} au siège !'], teen:['Ouah, la fusée !'], old:['Oh ! Mon chapeau !', 'Pas si fort, mon petit !'],
+          bus:['Ouh ! Accrochez-vous, le bus démarre comme une fusée !'], dog:['Wouf ! (il manque de tomber)'],
+          any:['Waouh ! Doucement, ce n’est pas une course !', 'Oh ! Quel démarrage !', 'Hé ! Pas si fort !']},
+};
+const AFTER = {
+  brake:['Tu as vu ce coup de frein ? J’ai failli me cogner !', 'Ouf… mon cœur bat encore très fort après ce freinage !', 'La prochaine fois, freine plus doucement, d’accord ?'],
+  launch:['Quel démarrage tout à l’heure ! On était tous collés au siège !', 'Tu démarres comme une fusée, toi !'],
+  speed:['On allait tellement vite tout à l’heure… Je préfère comme ça.', 'C’est mieux quand tu roules doucement. Merci !', 'Tout à l’heure, j’ai vraiment eu peur, tu sais.'],
+  bump:['On a cogné fort tout à l’heure… Tout le monde va bien ?', 'Fais attention, on a failli avoir un accident !'],
+};
+const AFTER_PAIRS = [['Tu as eu peur, toi, tout à l’heure ?', 'Oh oui ! Mais c’est fini maintenant.'], ['Heureusement qu’on avait nos ceintures !', 'Oui ! Il faut toujours l’attacher.'],
+  ['Notre chauffeur conduit un peu vite, non ?', 'Un peu… Mais là, ça va mieux.']];
+const QUIET_RE = /\b(chut+|tais[- ]?toi|taisez[- ]?vous|silence|arretez? de (parler|bavarder|crier)|fermez? la|on se tait|plus un mot|laissez?[- ]moi conduire|moins de bruit|ta gueule)\b/;
+const TALK_RE = /\b(vous pouvez (re)?parler|tu peux (re)?parler|parlez maintenant|fini le silence|on peut (re)?parler)\b/;
+const SORRY_RE = /\b(pardon|desolee?|excusez?|je (vais )?ralentir|je ralentis|je (vais )?faire attention|promis|je vais (rouler|conduire|aller) doucement|je roule doucement)\b/;
+function quietReply(per, t){
+  if (per.dog) return '… (le chien se couche sans faire de bruit)';
+  const rude = /(fermez? la|ta gueule)/.test(t) ? 'Oh ! On ne dit pas ça, ce n’est pas poli… Mais d’accord. ' : '';
+  return rude + (per.kind === 'kid' ? gen(per, 'D’accord… je ne dis plus rien. ({il} fait la bouche toute fermée)') : per.kind === 'bus' ? 'Pardon, chauffeur. On parle moins fort.' : pick(['D’accord, on te laisse te concentrer sur la route.', 'Pas de souci, je ne dis plus rien.']));
+}
+function sorryReply(per){
+  return per.dog ? 'Wouf ! (il remue un peu la queue)' : catOf(per) === 'old' ? 'Bon… je te pardonne, mon trésor. Mais doucement, hein !' : per.kind === 'kid' ? 'D’accord ! Mais plus de fusée, hein !'
+    : per.kind === 'bus' ? 'Merci, chauffeur. Doucement, s’il vous plaît.' : per.kind === 'client' ? 'Bon, d’accord, je reste. Mais roule prudemment !' : 'D’accord, je reste. Mais doucement maintenant, promis ?';
+}
+function calmDown(){ for (const q of R.pax){ q.fear = (q.fear || 0)*.45; q.wantsOut = false; q.leaving = false; q.said = levelOf(q.fear); } }
+// un freinage ou un démarrage brusque : un cri, le corps part en avant ou se colle au siège
+function jolt(kind, kmh){
+  const on = R.pax.filter(q => !q.walking), lim = limitNow(); if (!on.length) return;
+  const add = (kind === 'brake' ? .32 : .25)*Math.min(2, kmh/45)*(kmh > lim + 10 ? 1.6 : 1);
+  for (const q of on){
+    q.fear = Math.min(3, (q.fear || 0) + add*sensOf(q));
+    if (!q.p.dog){ if (kind === 'launch' && (q.per.kind === 'kid' || q.per.kind === 'teen') && q.fear < 1.3) q.p.cheer = 1.6; else q.p.brace = kind === 'brake' ? 1.3 : .8; }
   }
+  R.scare = {t:R.t, kind, n:0};
+  R.nextChat = Math.min(R.nextChat, 10 + Math.random()*8);
+  const first = !R.joltSeen?.[kind]; (R.joltSeen ??= {})[kind] = true;
+  if (!first && Math.random() > .65) return;
+  const sorted = [...on].sort((a, b) => b.fear - a.fear), a = sorted[0];
+  say(a.per, lineFrom(JOLT[kind], a.per));
+  const b = sorted.find(q => q !== a && !q.p.dog);
+  if (b && kind === 'brake' && Math.random() < .5) setTimeout(() => { if (R.pax.includes(b)) say(b.per, pick(['Aaah !', 'Ouille !', 'Oh là là !'])); }, 350);
+}
+// les passagers penchent quand on freine, quand on accélère et dans les virages (avec un petit rebond)
+function leanBodies(dt){
+  const f = clampN(-(R.acc || 0)*.022, -.28, .38), l = clampN(-(player.v*(R.yaw || 0))*.02, -.22, .22);
+  for (const q of R.pax){
+    if (q.walking) continue;
+    const lf = q.lf || 0, lfv = q.lfv || 0, ll = q.ll || 0, llv = q.llv || 0;     // (|| 0 : jamais de NaN, sinon le passager disparaît)
+    q.lfv = lfv + ((f - lf)*60 - lfv*7.5)*dt; q.lf = lf + q.lfv*dt;
+    q.llv = llv + ((l - ll)*60 - llv*7.5)*dt; q.ll = ll + q.llv*dt;
+    if (!isFinite(q.lf + q.ll + q.lfv + q.llv)) q.lf = q.ll = q.lfv = q.llv = 0;
+    const r = q.seat?.rot || 0, c = Math.cos(r), sn = Math.sin(r), xl = q.ll*c - q.lf*sn, zl = q.ll*sn + q.lf*c;
+    if (q.p.dog) q.p.root.rotation.x = clampN(q.lf*.6, -.3, .3);
+    else if (q.p.pelvis){ q.p.pelvis.rotation.x = -.1 + clampN(zl, -.3, .4); q.p.pelvis.rotation.z = clampN(-xl, -.25, .25); }
+  }
+}
+function leaveScared(list){
+  const names = [];
+  list.forEach((q, i) => { q.leaving = true; names.push(q.per.name); setTimeout(() => {
+    if (!R.pax.includes(q) || q.walking){ q.leaving = false; return; }
+    if (Math.abs(player.v) > 1){ q.leaving = false; return; }            // on est reparti : il descendra au prochain arrêt
+    const per = q.per, j = R.job; let line;
+    if (per.dog) line = 'Kaï ! (il saute dehors et rentre à la maison en courant)';
+    else if (j && j.per === per && j.friend){ line = 'Je préfère finir à pied. La prochaine fois, conduis doucement !'; R.job = null; R.friendAt = R.t + 200; }
+    else if (j && j.per === per){ line = pick(['Je descends ici ! Je ne paie pas cette course, tu m’as fait trop peur !', 'Stop, je descends ! Pas de pourboire pour un chauffeur aussi dangereux !']); R.job = null; R.jobAt = R.t + 12; meter('LIBRE', 'CLIENT PARTI', '#ff9500'); }
+    else if (per.kind === 'bus') line = fresh(['Je descends ! Je prendrai le prochain bus, vous conduisez trop vite !', 'Au revoir ! Je finis à pied, c’est plus sûr.', ...(i ? ['Moi aussi, je descends ! Plus jamais avec ce chauffeur !'] : [])]);
+    else if (isFam(per)) line = per.kind === 'kid' ? 'Je descends ! Tu conduis trop vite, j’ai eu trop peur !' : fresh(['Je descends ! Je rentre à pied, c’est plus sûr.', 'Je descends. Tu me rappelleras quand tu conduiras doucement !', ...(i ? ['Moi aussi, je descends. Tu vas beaucoup trop vite !'] : [])]);
+    else line = 'Je descends ici ! Tu conduis trop vite pour moi.';
+    if (isFam(per)){ R.family.delete(per.id); R.want.delete(per.id); R.leave.delete(per.id); }
+    q.fear = 0; q.wantsOut = false;
+    if (R.mode === 'bus' && R.bus && !R.bus.doorsOpen){ busDoors(true); R.scaredDoors = R.t + 3.5; }
+    say(per, line); alight(q); refreshPanel(); renderStatus();
+  }, 500 + i*900); });
+  const low = n => n.replace(/^(Le|La|Un|Une|Ton|Ta) /, m => m.toLowerCase());
+  toast(`Trop peur ! ${names.map((n, i) => i ? low(n) : n).join(' et ')} descend${names.length > 1 ? 'ent' : ''}`, 3500);
+  if (cool('scaredTip', 120)) setTimeout(() => sys('Tes passagers avaient trop peur. Roule doucement, sans freiner d’un coup, pour qu’ils restent avec toi.'), 600 + list.length*900);
+}
+function driveFeel(dt){
+  const v = Math.abs(player.v), kmh = v*3.6;
+  const dv = (player.v - (R.vPrev ?? player.v))/Math.max(dt, 1e-3);
+  const dh = Math.atan2(Math.sin(player.h - (R.hPrev ?? player.h)), Math.cos(player.h - (R.hPrev ?? player.h)))/Math.max(dt, 1e-3);
+  R.vPrev = player.v; R.hPrev = player.h;
+  const k = Math.min(1, dt*12);
+  R.acc = (R.acc || 0) + (clampN(dv, -30, 30) - (R.acc || 0))*k;
+  R.yaw = (R.yaw || 0) + (clampN(dh, -3, 3) - (R.yaw || 0))*k;
+  leanBodies(dt);
+  // les portes du bus, ouvertes pour quelqu'un qui avait peur, se referment
+  if (R.scaredDoors && R.bus?.doorsOpen && R.bus.stage !== 'stop' && (v > 1.2 || (R.t > R.scaredDoors && !R.walkers.length))){ busDoors(false); R.scaredDoors = 0; }
+  const on = R.pax.filter(q => !q.walking);
+  if (!on.length){ R.brk = R.lau = null; R.stillT = 0; return; }
+  const a = R.acc*Math.sign(player.v || 1), sp = state.vehicle || {};
+  // freinage d'un coup (en partant d'au moins 40 km/h)
+  if (a < -4.5 && kmh > 5){ R.brk ??= {v0:kmh, done:false}; if (!R.brk.done && R.brk.v0 >= 40 && R.brk.v0 - kmh >= 28 && cool('jolt-brake', 12)){ R.brk.done = true; jolt('brake', R.brk.v0); } }
+  else if (a > -2) R.brk = null;
+  // démarrage trop fort (les bus, camions et tracteurs ne peuvent pas)
+  if (a > 3.8 && (sp.accel || 0) >= 5){ R.lau ??= {v0:kmh, t0:R.t, done:false}; if (!R.lau.done && kmh - R.lau.v0 >= 40 && R.t - R.lau.t0 < 3 && cool('jolt-launch', 25)){ R.lau.done = true; jolt('launch', kmh); } }
+  else if (a < 1.5) R.lau = null;
+  // la vitesse : à 60 dans une rue à 50, la peur monte petit à petit ; beaucoup plus vite encore, elle monte très vite
+  const lim = limitNow(), over = kmh - lim, still = v < .5;
+  const rate = still ? -.08 : over > 70 ? .8 : over > 40 ? .45 : over > 20 ? .22 : over > 8 ? .1 : over > 3 ? 0 : -.035;
+  for (const q of on) q.fear = clampN((q.fear || 0) + (rate > 0 ? rate*sensOf(q) : rate)*dt, 0, 3);
+  if (over > 20) R.scare = {t:R.t, kind:'speed', n:0};
+  // qui le dit ? un à la fois, chacun son tour (celui qui veut descendre passe en premier)
+  if (R.t > (R.fearCool || 0)){
+    const cand = [];
+    for (const q of on){
+      const lv = levelOf(q.fear);
+      if (lv < (q.said || 0) && q.fear < FEAR_AT[(q.said || 1) - 1] - .35) q.said = lv;
+      if (lv > (q.said || 0) && (over > 3 || lv >= 4) && !(quiet() && lv < 2)) cand.push([q, lv]);
+    }
+    cand.sort((x, y) => ((y[1] >= 4) - (x[1] >= 4)) || ((x[0] === R.fearLast) - (y[0] === R.fearLast)) || (y[1] - x[1]));
+    const [best, bl] = cand[0] || [];
+    if (best){
+      best.said = bl; R.fearLast = best; R.fearCool = R.t + 4;
+      if (bl >= 4){ best.wantsOut = true; best.nagT = R.t + 9; }
+      say(best.per, lineFrom(FEAR_TXT[bl], best.per, {lim, v:Math.round(kmh)}));
+    }
+  }
+  // ceux qui veulent descendre le redisent tant qu'on roule… ou changent d'avis si on conduit doucement longtemps
+  for (const q of on){
+    if (!q.wantsOut || q.leaving) continue;
+    if (q.fear < .9){ q.wantsOut = false; q.said = levelOf(q.fear); say(q.per, q.per.dog ? 'Wouf… (il se recouche)' : 'Bon… finalement, ça va mieux. Je reste, mais doucement !'); continue; }
+    if (v > 2 && R.t > (q.nagT || 0) && R.t > (R.fearCool || 0)){ q.nagT = R.t + 9; R.fearCool = R.t + 3; say(q.per, lineFrom(NAG, q.per)); }
+  }
+  // arrêtés : ceux qui avaient trop peur descendent
+  R.stillT = still ? (R.stillT || 0) + dt : 0;
+  if (R.stillT > .7){ const out = on.filter(q => q.wantsOut && !q.leaving); if (out.length) leaveScared(out); }
+}
+// après une frayeur, ils en reparlent un moment (l'IA aussi, grâce à la ligne « Conduite »)
+function afterTalk(talkers){
+  const sc = R.scare; if (!sc || R.t - sc.t > 120 || sc.n >= 3 || R.t - sc.t < 6) return false;
+  if (sc.kind === 'speed' && Math.abs(player.v)*3.6 > limitNow() + 8) return false;
+  sc.n++; R.nextChat = 14 + Math.random()*10;
+  const people = talkers.filter(q => !q.p.dog);
+  if (aiActive() && !R.aiBusy){ aiTalk('', pick(people.length ? people : talkers), true); return true; }
+  if (people.length >= 2 && Math.random() < .4){
+    const [x, y] = [...people].sort(() => Math.random() - .5), [la, lb] = pick(AFTER_PAIRS);
+    say(x.per, la); setTimeout(() => { if (R.pax.includes(y)) say(y.per, lb); }, 2400 + la.length*40); return true;
+  }
+  const q = pick(talkers);
+  say(q.per, q.per.dog ? 'Wouf… (il se remet à remuer la queue)' : q.per.kind === 'kid' && Math.random() < .5 ? 'Tout à l’heure, c’était comme dans un manège ! Mais j’ai eu un peu peur.' : fresh(AFTER[sc.kind] || AFTER.speed));
+  return true;
+}
+function driveLine(){
+  const kmh = Math.round(Math.abs(player.v)*3.6), lim = limitNow(), on = R.pax.filter(q => !q.walking);
+  const parts = [`${kmh} km/h, limite ${lim} km/h${kmh > lim + 8 ? ', beaucoup trop vite' : kmh > lim + 3 ? ', un peu trop vite' : ''}`];
+  if (R.scare && R.t - R.scare.t < 90) parts.push(`il y a ${Math.max(1, Math.round(R.t - R.scare.t))} s : ${{brake:'gros coup de frein', launch:'démarrage beaucoup trop fort', speed:'on roulait beaucoup trop vite', bump:'on a cogné quelque chose'}[R.scare.kind]}`);
+  const sc = on.filter(q => (q.fear || 0) >= .6).map(q => `${q.per.name} ${q.wantsOut ? 'a très peur et veut descendre' : q.fear >= 1.3 ? 'a peur' : 's’inquiète un peu'}`);
+  if (sc.length) parts.push('peur : ' + sc.join(', '));
+  if (R.apologyAt && R.t - R.apologyAt < 15) parts.push('le chauffeur vient de s’excuser');
+  if (quiet()) parts.push('le chauffeur a demandé le silence');
+  return 'Conduite : ' + parts.join(' ; ');
 }
 
 /* ---------------- boucle ---------------- */
@@ -871,8 +1078,8 @@ export function updateRide(dt){
   else if (!R.mode) updateFriend(dt);
   if (R.mode === 'bus') updateBus(dt);
   animDoors(dt);
-  updateTrip(); speedCheck(dt);
-  if ((R.nextChat -= dt) < 0){ R.nextChat = 28 + Math.random()*30; if (Math.abs(player.v) > 2) chatter(); }
+  updateTrip(); driveFeel(dt);
+  if ((R.nextChat -= dt) < 0){ R.nextChat = 28 + Math.random()*30; if (Math.abs(player.v) > 2 || (R.scare && R.t - R.scare.t < 120)) chatter(); }
   // balise lumineuse sur l'objectif
   const tg = target();
   if (tg){ beacon().visible = true; beacon().position.set(tg.x, player.y, tg.z); beacon().children[1].scale.setScalar(1 + Math.sin(R.t*3)*.08); }
@@ -978,14 +1185,10 @@ function refreshPanel(){
   $('#rpSeats').textContent = n ? `${R.pax.length} sur ${n} places` : 'Pas de place passager';
   $('#rpMoney').textContent = money(R.money);
   $('#rpVoice').checked = R.voiceOn; $('#rpFriends').checked = R.friendsOn;
-  const key = !!getKey(); $('#rpAi').checked = R.aiOn; $('#rpKeyDel').hidden = !key;
-  $('#rpKey').placeholder = key ? 'Clé enregistrée sur cet appareil' : 'Clé Anthropic (payante, pour les adultes)';
+  const key = !!getKey(); $('#rpAi').checked = R.aiOn; refreshKeys();
   $('#rpAiNote').textContent = key ? (R.aiOn ? 'Claude invente les réponses de tes passagers. Chaque réponse coûte un tout petit peu à l’adulte qui a donné la clé.' : 'Coche la case pour que Claude fasse parler tes passagers.')
     : R.aiOn ? 'Gratuit : la même IA que dans Évasion à l’École invente les réponses. Pas besoin de compte. Sans Internet, les passagers répondent tout seuls.'
     : 'Coche la case pour que l’IA gratuite fasse parler tes passagers.';
-  const pk = !!getPolliKey(); $('#rpPolliDel').hidden = !pk;
-  $('#rpPolli').placeholder = pk ? 'Ta clé Pollinations est enregistrée' : 'Ma clé Pollinations (facultative)';
-  $('#rpPolliNote').textContent = !pk ? '' : ownKeyBad() ? 'Ta clé ne marche pas : vérifie que « Text » est autorisé sur enter.pollinations.ai. En attendant, le jeu utilise la clé publique.' : 'Ta clé est utilisée en premier. Elle reste seulement sur cet appareil.';
   $('#bChat')?.classList.toggle('on', R.chatOn);
 }
 function renderChat(){
@@ -1003,6 +1206,51 @@ function renderStatus(){
   renderChat();
 }
 const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
+/* ---------------- les clés : on colle, on appuie sur Valider, le jeu dit si ça marche ---------------- */
+const KEYUI = {
+  polli:{inp:'#rpPolli', ok:'#rpPolliOk', del:'#rpPolliDel', note:'#rpPolliNote', get:getPolliKey, set:setPolliKey, test:testPolliKey, msg:{
+    ok:'Ta clé marche ! Elle est enregistrée sur cet appareil, et le jeu l’utilise en premier.',
+    bad:'Cette clé n’est pas reconnue. Vérifie que tu as bien tout copié, du début (sk_ ou pk_) jusqu’à la fin.',
+    empty:'Ta clé est enregistrée, mais tes points gratuits sont épuisés. En attendant, le jeu utilise la clé publique.',
+    notext:'Ta clé est enregistrée, mais elle n’a pas le droit d’écrire du texte. Sur enter.pollinations.ai, coche « Text » pour cette clé.',
+    busy:'Ta clé est enregistrée. Pollinations est très occupé : réessaie Valider dans un moment.',
+    net:'Ta clé est enregistrée, mais je n’ai pas pu la vérifier. Es-tu connecté à Internet ?',
+    error:'Ta clé est enregistrée, mais Pollinations a répondu bizarrement. Réessaie plus tard.',
+    gone:'Ta clé est effacée de cet appareil. Le jeu utilise la clé publique.',
+    dirty:'Appuie sur Valider pour enregistrer cette clé.',
+    saved:'Ta clé est enregistrée sur cet appareil.',
+    nokey:'Colle d’abord ta clé dans la case, puis appuie sur Valider.'}},
+  claude:{inp:'#rpKey', ok:'#rpKeyOk', del:'#rpKeyDel', note:'#rpKeyNote', get:getKey, set:setKey, test:testClaudeKey, msg:{
+    ok:'La clé marche. Claude fait parler les passagers ; chaque réponse est facturée à ce compte.',
+    bad:'Cette clé est refusée. Vérifie qu’elle est copiée en entier (elle commence par sk-ant-).',
+    busy:'Clé enregistrée. Le service est très occupé : réessaie Valider dans un moment.',
+    net:'Clé enregistrée, mais je n’ai pas pu la vérifier. Es-tu connecté à Internet ?',
+    error:'Clé enregistrée, mais la vérification a échoué. Réessaie plus tard.',
+    gone:'La clé Claude est effacée de cet appareil.',
+    dirty:'Appuie sur Valider pour enregistrer cette clé.',
+    saved:'Clé enregistrée sur cet appareil.',
+    nokey:'Colle d’abord la clé dans la case, puis appuie sur Valider.'}},
+};
+async function validateKey(kind){
+  const K = KEYUI[kind], inp = $(K.inp), k = inp.value.replace(/\s+/g, '');
+  if (!k){ R.keyCheck[kind] = 'nokey'; refreshPanel(); inp.focus(); return; }
+  K.set(k); inp.value = k; R.aiOn = true; try { localStorage.setItem('pt_ai', '1'); } catch {}
+  R.keyCheck[kind] = 'checking'; refreshPanel();
+  const res = await K.test(k).catch(() => 'net');
+  if (inp.value.replace(/\s+/g, '') !== k) return;          // on a changé la clé pendant la vérification
+  R.keyCheck[kind] = res; refreshPanel();
+  if (res === 'ok') sys(kind === 'polli' ? 'Ta clé Pollinations marche ! Elle est enregistrée sur cet appareil.' : 'La clé Claude marche. Elle est enregistrée sur cet appareil.');
+}
+function refreshKeys(){
+  for (const kind of ['polli', 'claude']){
+    const K = KEYUI[kind], has = !!K.get(), st = R.keyCheck[kind] || (has ? (kind === 'polli' && ownKeyBad() ? 'bad' : 'saved') : ''), btn = $(K.ok);
+    $(K.del).hidden = !has;
+    btn.disabled = st === 'checking' || st === 'ok';
+    btn.textContent = st === 'checking' ? 'Vérification…' : st === 'ok' ? 'Validée' : 'Valider';
+    btn.classList.toggle('done', st === 'ok');
+    $(K.note).textContent = st === 'checking' ? 'Je vérifie ta clé…' : K.msg[st] || '';
+  }
+}
 function buildUI(){
   const hud = $('#hud');
   const b = document.createElement('button'); b.id = 'bRide'; b.setAttribute('aria-label', 'Passagers'); b.innerHTML = ICON.people + '<span>Passagers</span>';
@@ -1021,7 +1269,7 @@ function buildUI(){
     <div class="rp-ai">
       <label><input type="checkbox" id="rpAi"> Les passagers réfléchissent vraiment</label>
       <p id="rpAiNote"></p>
-      <div class="rp-key"><input id="rpPolli" type="password" autocomplete="off" spellcheck="false" placeholder="Ma clé Pollinations (facultative)"><button id="rpPolliDel">Effacer</button></div>
+      <div class="rp-key"><input id="rpPolli" type="password" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="Colle ta clé Pollinations ici"><button id="rpPolliOk" class="ok">Valider</button><button id="rpPolliDel">Effacer</button></div>
       <p id="rpPolliNote"></p>
       <details class="rp-help"><summary>Comment avoir ma clé Pollinations ?</summary>
         <p>C’est gratuit, mais demande à un adulte de t’aider. Sans clé, le jeu marche déjà ; ta clé sert seulement à ce que l’IA réponde plus souvent.</p>
@@ -1031,13 +1279,14 @@ function buildUI(){
           <li>Laisse <b>Quest balance only</b> coché : la clé utilise seulement tes points gratuits, jamais d’argent.</li>
           <li>Dans <b>Generate</b>, garde seulement <b>Text</b>. Laisse les autres cases vides.</li>
           <li>Appuie sur <b>Create</b>, puis copie la clé (elle commence par sk_ ou pk_).</li>
-          <li>Reviens ici, colle-la dans la case juste au-dessus, puis touche ailleurs. C’est prêt !</li>
+          <li>Reviens ici, colle-la dans la case juste au-dessus, puis appuie sur <b>Valider</b>. Le jeu vérifie ta clé et te dit si elle marche.</li>
         </ol>
         <p><b>Ta clé est secrète.</b> Ne la donne à personne, ne l’écris pas dans un message. Ici, elle reste seulement sur cet appareil. Si tu l’as montrée à quelqu’un, supprime-la sur enter.pollinations.ai et crées-en une autre.</p>
       </details>
       <details class="rp-help"><summary>Pour les adultes : Claude (payant)</summary>
         <p>Avec une clé API Anthropic (console.anthropic.com), c’est Claude qui fait parler les passagers. Chaque réponse est facturée à ce compte. La clé reste seulement sur cet appareil.</p>
-        <div class="rp-key"><input id="rpKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé API Anthropic"><button id="rpKeyDel">Effacer</button></div>
+        <div class="rp-key"><input id="rpKey" type="password" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="Clé API Anthropic"><button id="rpKeyOk" class="ok">Valider</button><button id="rpKeyDel">Effacer</button></div>
+        <p id="rpKeyNote" class="rp-note"></p>
       </details>
     </div>
   </div>
@@ -1057,10 +1306,14 @@ function buildUI(){
   $('#rpVoice').onchange = e => { R.voiceOn = e.target.checked; try { localStorage.setItem('pt_voice', R.voiceOn ? '1' : '0'); } catch {} if (!R.voiceOn) speechSynthesis?.cancel(); };
   $('#rpFriends').onchange = e => { R.friendsOn = e.target.checked; try { localStorage.setItem('pt_friends', R.friendsOn ? '1' : '0'); } catch {} if (!R.friendsOn && R.job?.friend && R.job.stage === 'pickup'){ scene.remove(R.job.p.root); R.waiting = R.waiting.filter(q => q.p !== R.job.p); R.job = null; renderStatus(); } };
   $('#rpAi').onchange = e => { R.aiOn = e.target.checked; try { localStorage.setItem('pt_ai', R.aiOn ? '1' : '0'); } catch {} refreshPanel(); if (R.aiOn) sys('Les passagers réfléchissent maintenant avec l’IA.'); };
-  $('#rpKey').onchange = e => { const k = e.target.value.trim(); e.target.value = ''; if (!k) return; setKey(k); R.aiOn = true; try { localStorage.setItem('pt_ai', '1'); } catch {} refreshPanel(); sys('Clé enregistrée sur cet appareil. Les passagers réfléchissent avec l’IA.'); };
-  $('#rpPolli').onchange = e => { const k = e.target.value.trim(); e.target.value = ''; if (!k) return; setPolliKey(k); R.aiOn = true; try { localStorage.setItem('pt_ai', '1'); } catch {} refreshPanel(); sys('Ta clé Pollinations est enregistrée sur cet appareil.'); };
-  $('#rpPolliDel').onclick = () => { setPolliKey(''); refreshPanel(); };
-  $('#rpKeyDel').onclick = () => { setKey(''); R.aiOn = false; try { localStorage.setItem('pt_ai', '0'); } catch {} refreshPanel(); };
+  for (const kind of ['polli', 'claude']){
+    const K = KEYUI[kind], inp = $(K.inp);
+    inp.value = K.get();                                   // la clé enregistrée reste visible (en points)
+    inp.oninput = () => { const v = inp.value.trim(); R.keyCheck[kind] = !v ? '' : v === K.get() ? (R.keyCheck[kind] === 'dirty' ? '' : R.keyCheck[kind]) : 'dirty'; refreshPanel(); };
+    inp.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); validateKey(kind); } };
+    $(K.ok).onclick = () => validateKey(kind);
+    $(K.del).onclick = () => { K.set(''); inp.value = ''; R.keyCheck[kind] = 'gone'; refreshPanel(); };
+  }
   $('#chatForm').onsubmit = e => { e.preventDefault(); unlockVoice(); const i = $('#chatIn'), t = i.value.trim(); if (t){ i.value = ''; playerSays(t); } if (isTouch) i.blur(); };
   $('#chatMic').onclick = () => { unlockVoice(); listen(); };
   if (!SR) $('#chatMic').hidden = true;
