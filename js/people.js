@@ -82,6 +82,7 @@ export function stand(p){
   for (const l of p.legs){ l.hip.rotation.set(0, 0, 0); l.kn.rotation.set(0, 0, 0); }
 }
 // assis : la hanche est posée au point du siège (x, y, z), le dos vers -z
+export function sitArms(p){ for (const a of p.arms){ a.sh.rotation.set(-.45, 0, a.sd*.05); a.el.rotation.set(-1.05, 0, 0); } }
 export function sit(p, x, y, z, rotY = 0){
   p.seated = true; p.pelvis.rotation.x = -.1;
   for (const l of p.legs){ l.hip.rotation.set(-Math.PI/2 + .08, 0, l.sd*.05); l.kn.rotation.set(Math.PI/2 - .05, 0, 0); }
@@ -98,6 +99,12 @@ export function animate(p, dt){
     p.wave -= dt; const a = p.arms[1];
     a.sh.rotation.set(0, 0, -2.5 - (p.seated ? 0 : 0)); a.el.rotation.set(0, 0, Math.sin(p.t*8)*.45 - .3);
     if (p.wave <= 0){ if (p.seated) sit(p, p.root.position.x, p.root.position.y + .9*p.s - .05*p.s, p.root.position.z, p.root.rotation.y); else stand(p); }
+  }
+  // assis : les bras se tendent pour se tenir quand on freine fort, ou se lèvent « comme dans un manège »
+  if (p.seated && p.wave <= 0 && (p.brace > 0 || p.cheer > 0)){
+    if (p.brace > 0){ p.brace -= dt; for (const a of p.arms){ a.sh.rotation.set(-1.25, 0, a.sd*.12); a.el.rotation.set(-.2, 0, 0); } }
+    else { p.cheer -= dt; for (const a of p.arms){ a.sh.rotation.set(-2.9, 0, a.sd*(.35 + Math.sin(p.t*9)*.08)); a.el.rotation.set(-.15, 0, 0); } }
+    if (!(p.brace > 0) && !(p.cheer > 0)){ p.brace = p.cheer = 0; sitArms(p); }
   }
   if (p.walk > 0){
     const w = Math.sin(p.t*7.5);
