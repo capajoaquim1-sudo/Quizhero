@@ -65,9 +65,64 @@ async function thinkLocal(context, text){
   return {...JSON.parse(raw), raw};
 }
 
+// IA gratuite en ligne, la même que dans « Évasion à l'École » : Pollinations, sans compte et sans payer
+const POLLI_KEY = 'pk_uMaNAAMMHCy7KTLD'; // clé PUBLIQUE (pk_), faite pour être dans une page web
+const POLLI = [
+  {url:'https://gen.pollinations.ai/v1/chat/completions', key:true, models:['openai', 'openai-fast', 'mistral', 'gemini-fast']},
+  {url:'https://text.pollinations.ai/openai', key:false, models:['openai']},
+];
+const BAD = /api key|apikey|pollinations|\bgrant\b|not allowed|unauthori[sz]ed|forbidden|rate.?limit|too many requests|\berror\b|https?:\/\/|<html|queue full/i;
+const NET = {chain:Promise.resolve(), last:0, ep:0, model:null, until:0, bad:{}};
+export const freeState = () => NET.ok ? 'on' : Date.now() < NET.until ? 'wait' : 'test';
+function parseOut(txt){
+  let o = null; try { o = JSON.parse(txt); } catch { const m = String(txt).match(/\{[\s\S]*\}/); if (m) try { o = JSON.parse(m[0]); } catch {} }
+  if (!o || typeof o.text !== 'string' || !o.text.trim() || BAD.test(o.text)) return null;
+  return {speaker:String(o.speaker || ''), text:o.text.replace(/\*+/g, ''), place:String(o.place || ''), remember:Array.isArray(o.remember) ? o.remember : [], raw:JSON.stringify(o)};
+}
+const JSON_RULE = '\n\nRéponds UNIQUEMENT avec un objet JSON, sans rien autour : {"speaker": "...", "text": "...", "place": "", "remember": [{"key": "prenom", "value": "..."}]}. Les clés possibles de remember : prenom, age, couleur, animal, plat, metier.';
+async function polli(messages){
+  if (Date.now() < NET.until) return null;
+  const ref = location.origin.startsWith('http') ? location.origin : 'petit-train';
+  for (let k = 0, tries = 0; k < POLLI.length && tries < 4; k++){
+    const i = (NET.ep + k) % POLLI.length, E = POLLI[i];
+    const models = E.models.filter(m => !NET.bad[m]); if (NET.model && models.includes(NET.model)) models.unshift(...models.splice(models.indexOf(NET.model), 1));
+    for (const model of models){
+      if (tries++ >= 4) break;
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12000);
+      try {
+        const r = await fetch(E.url + (E.key ? '' : '?referrer=' + encodeURIComponent(ref)), {method:'POST', signal:ctl.signal,
+          headers:{'Content-Type':'application/json', ...(E.key ? {Authorization:'Bearer ' + POLLI_KEY} : {})},
+          body:JSON.stringify({model, referrer:ref, temperature:.9, seed:Math.floor(Math.random()*1e9), messages})});
+        clearTimeout(timer);
+        const raw = await r.text(); let d = null; try { d = JSON.parse(raw); } catch {}
+        const txt = d?.choices?.[0]?.message?.content?.trim() || '';
+        if (r.status === 429){ NET.until = Date.now() + 6000; return null; }
+        if (E.key && (r.status === 401 || r.status === 403 || /not allowed|forbidden/i.test(raw))){ NET.bad[model] = true; continue; }
+        if (!r.ok || !txt) break;
+        const out = parseOut(txt); if (!out) continue;
+        NET.ep = i; NET.model = model; NET.ok = true; return out;
+      } catch { clearTimeout(timer); break; }
+    }
+  }
+  NET.ok = false; NET.until = Date.now() + 8000; return null;
+}
+function thinkFree(history, context, text){
+  // un appel à la fois, au moins 1,3 s d'écart, pour ne pas se faire bloquer
+  const run = async () => {
+    const gap = 1300 - (Date.now() - NET.last); if (gap > 0) await new Promise(z => setTimeout(z, gap));
+    try { return await polli([{role:'system', content:SYSTEM + JSON_RULE}, ...history, {role:'user', content:`${context}\n\n${text}`}]); }
+    finally { NET.last = Date.now(); }
+  };
+  const p = NET.chain.then(run, run); NET.chain = p.catch(() => {}); return p;
+}
+
 // history : messages précédents (user/assistant), context : état du jeu, text : ce que vient de dire l'enfant
 export async function think(history, context, text){
-  if (!getKey()) return thinkLocal(context, text);
+  if (!getKey()){
+    const out = await thinkFree(history, context, text); if (out) return out;
+    if (await localAvailable() === 'yes') return thinkLocal(context, text);
+    throw Object.assign(new Error('IA gratuite indisponible'), {code:'free'});
+  }
   const c = await getClient();
   const messages = [...history, {role:'user', content:`${context}\n\n${text}`}];
   let res;
