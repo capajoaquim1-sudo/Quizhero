@@ -67,12 +67,18 @@ async function thinkLocal(context, text){
 
 // IA gratuite en ligne, la même que dans « Évasion à l'École » : Pollinations, sans compte et sans payer
 const POLLI_KEY = 'pk_uMaNAAMMHCy7KTLD'; // clé PUBLIQUE (pk_), faite pour être dans une page web
-const POLLI = [
-  {url:'https://gen.pollinations.ai/v1/chat/completions', key:true, models:['openai', 'openai-fast', 'mistral', 'gemini-fast']},
-  {url:'https://text.pollinations.ai/openai', key:false, models:['openai']},
+const GEN = 'https://gen.pollinations.ai/v1/chat/completions', MODELS = ['openai', 'openai-fast', 'mistral', 'gemini-fast'];
+// la clé Pollinations de la personne qui joue (facultative) : gardée seulement dans ce navigateur
+export function getPolliKey(){ try { return localStorage.getItem('pt_pollikey') || ''; } catch { return ''; } }
+export function setPolliKey(k){ try { k ? localStorage.setItem('pt_pollikey', k) : localStorage.removeItem('pt_pollikey'); } catch {} NET.bad = {}; NET.ownBad = false; NET.ep = 0; NET.model = null; NET.until = 0; }
+const endpoints = () => [
+  ...(getPolliKey() && !NET.ownBad ? [{url:GEN, key:getPolliKey(), own:true, models:MODELS}] : []),
+  {url:GEN, key:POLLI_KEY, models:MODELS},
+  {url:'https://text.pollinations.ai/openai', key:'', models:['openai']},
 ];
 const BAD = /api key|apikey|pollinations|\bgrant\b|not allowed|unauthori[sz]ed|forbidden|rate.?limit|too many requests|\berror\b|https?:\/\/|<html|queue full/i;
 const NET = {chain:Promise.resolve(), last:0, ep:0, model:null, until:0, bad:{}};
+export const ownKeyBad = () => !!NET.ownBad;
 export const freeState = () => NET.ok ? 'on' : Date.now() < NET.until ? 'wait' : 'test';
 function parseOut(txt){
   let o = null; try { o = JSON.parse(txt); } catch { const m = String(txt).match(/\{[\s\S]*\}/); if (m) try { o = JSON.parse(m[0]); } catch {} }
@@ -83,21 +89,23 @@ const JSON_RULE = '\n\nRéponds UNIQUEMENT avec un objet JSON, sans rien autour 
 async function polli(messages){
   if (Date.now() < NET.until) return null;
   const ref = location.origin.startsWith('http') ? location.origin : 'petit-train';
-  for (let k = 0, tries = 0; k < POLLI.length && tries < 4; k++){
+  const POLLI = endpoints();
+  for (let k = 0, tries = 0; k < POLLI.length && tries < 5; k++){
     const i = (NET.ep + k) % POLLI.length, E = POLLI[i];
-    const models = E.models.filter(m => !NET.bad[m]); if (NET.model && models.includes(NET.model)) models.unshift(...models.splice(models.indexOf(NET.model), 1));
+    const models = E.models.filter(m => !NET.bad[E.key + m]); if (NET.model && models.includes(NET.model)) models.unshift(...models.splice(models.indexOf(NET.model), 1));
     for (const model of models){
-      if (tries++ >= 4) break;
+      if (tries++ >= 5) break;
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12000);
       try {
         const r = await fetch(E.url + (E.key ? '' : '?referrer=' + encodeURIComponent(ref)), {method:'POST', signal:ctl.signal,
-          headers:{'Content-Type':'application/json', ...(E.key ? {Authorization:'Bearer ' + POLLI_KEY} : {})},
+          headers:{'Content-Type':'application/json', ...(E.key ? {Authorization:'Bearer ' + E.key} : {})},
           body:JSON.stringify({model, referrer:ref, temperature:.9, seed:Math.floor(Math.random()*1e9), messages})});
         clearTimeout(timer);
         const raw = await r.text(); let d = null; try { d = JSON.parse(raw); } catch {}
         const txt = d?.choices?.[0]?.message?.content?.trim() || '';
         if (r.status === 429){ NET.until = Date.now() + 6000; return null; }
-        if (E.key && (r.status === 401 || r.status === 403 || /not allowed|forbidden/i.test(raw))){ NET.bad[model] = true; continue; }
+        if (E.key && (r.status === 401 || r.status === 403 || r.status === 402 || /not allowed|forbidden|invalid|balance/i.test(raw))){
+          NET.bad[E.key + model] = true; if (E.own && (r.status === 401 || MODELS.every(m => NET.bad[E.key + m]))){ NET.ownBad = true; NET.ep = 0; tries = 0; break; } continue; }
         if (!r.ok || !txt) break;
         const out = parseOut(txt); if (!out) continue;
         NET.ep = i; NET.model = model; NET.ok = true; return out;

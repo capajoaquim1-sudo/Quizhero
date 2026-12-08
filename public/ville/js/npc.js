@@ -1,8 +1,8 @@
 // PNJ : circulation automobile et piétons
 import * as THREE from 'three';
-import { state, scene, player, mulberry, clamp, QUALITY } from './core.js?v=30';
-import { roadNet, ROAD_SPEED, tiles, signals, lightPhase, insideAnyBuilding } from './world.js?v=30';
-import { buildNpcCar, NPC_HEAD, NPC_TAIL } from './vehicles.js?v=30';
+import { state, scene, player, mulberry, clamp, QUALITY } from './core.js?v=31';
+import { roadNet, ROAD_SPEED, tiles, signals, lightPhase, insideAnyBuilding } from './world.js?v=31';
+import { buildNpcCar, NPC_HEAD, NPC_TAIL } from './vehicles.js?v=31';
 
 const rnd = mulberry(Date.now() & 0xffff);
 export const cars = [];

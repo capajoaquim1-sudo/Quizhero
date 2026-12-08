@@ -1,7 +1,7 @@
 // Monuments construits à la main : Tour Eiffel, Jet d'eau de Genève
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { scene, state, U, toLocal } from './core.js?v=30';
+import { scene, state, U, toLocal } from './core.js?v=31';
 
 const LANDMARKS = [
   {id:'eiffel', lat:48.85826, lon:2.29450, exclude:70, build:buildEiffel},
