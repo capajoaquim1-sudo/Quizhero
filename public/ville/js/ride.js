@@ -1,10 +1,10 @@
 // Passagers : la famille qu'on invite, les clients du taxi, la ligne de bus, et la conversation à la voix ou par écrit
 import * as THREE from 'three';
-import { $, state, player, scene, toast, isTouch } from './core.js?v=28';
-import { tiles, roadNet, insideAnyBuilding } from './world.js?v=28';
-import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=28';
-import { drawMeter, drawBusScreen } from './interior.js?v=28';
-import { think, getKey, setKey } from './brain.js?v=28';
+import { $, state, player, scene, toast, isTouch } from './core.js?v=29';
+import { tiles, roadNet, insideAnyBuilding } from './world.js?v=29';
+import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=29';
+import { drawMeter, drawBusScreen } from './interior.js?v=29';
+import { think, getKey, setKey, localAvailable } from './brain.js?v=29';
 
 let H = {};
 const R = {pax:[], walkers:[], waiting:[], mode:null, job:null, trip:null, offer:null, riddle:null, bus:null,
@@ -403,7 +403,7 @@ function answer(per, raw, t){
   return pick(['Ah oui ? Raconte-moi !', 'C’est vrai ? Trop bien !', 'Ha ha, tu es drôle !', `« ${short} » ? J’aime bien !`, 'D’accord ! Et après ?']);
 }
 /* ---------------- passagers IA (Claude) ---------------- */
-const aiActive = () => R.aiOn && !!getKey();
+const aiActive = () => R.aiOn && (!!getKey() || R.localAI);
 function describe(per){
   const f = FAMILY.find(x => x.id === per.id);
   if (per.dog) return 'le chien de la famille';
@@ -466,6 +466,7 @@ async function aiTalk(text, to, quiet = false){
   } catch (e){
     R.aiBusy = null;
     if (e.code === 'auth'){ R.aiOn = false; try { localStorage.setItem('pt_ai', '0'); } catch {} refreshPanel(); sys('La clé IA est refusée. Demande à un adulte de la vérifier dans Passagers.'); }
+    else if (e.code === 'local' && cool('aiErr', 120)) sys('L’IA de l’ordinateur n’a pas pu répondre, les passagers répondent tout seuls.');
     else if (e.code === 'nokey'){ R.aiOn = false; refreshPanel(); }
     else if (cool('aiErr', 120)) sys(e.code === 'rate' ? 'L’IA fait une pause, les passagers répondent tout seuls un moment.' : e.code === 'net' ? 'Pas de connexion pour l’IA, les passagers répondent tout seuls.' : 'L’IA n’a pas pu répondre, les passagers répondent tout seuls.');
     if (!quiet && to && R.pax.includes(to)) say(to.per, answer(to.per, text, norm(text)));
@@ -976,10 +977,11 @@ function refreshPanel(){
   $('#rpSeats').textContent = n ? `${R.pax.length} sur ${n} places` : 'Pas de place passager';
   $('#rpMoney').textContent = money(R.money);
   $('#rpVoice').checked = R.voiceOn; $('#rpFriends').checked = R.friendsOn;
-  const key = !!getKey(); $('#rpAi').checked = R.aiOn && key; $('#rpAi').disabled = !key; $('#rpKeyDel').hidden = !key;
-  $('#rpKey').placeholder = key ? 'Clé enregistrée sur cet appareil' : 'Clé API Anthropic (sk-ant-…)';
-  $('#rpAiNote').textContent = key ? (R.aiOn ? 'Claude invente les réponses de tes passagers. Chaque réponse coûte un tout petit peu à l’adulte qui a donné la clé.' : 'Coche la case pour que Claude fasse parler tes passagers.')
-    : 'Demande à un adulte : il crée une clé sur console.anthropic.com et la colle ici. Elle reste seulement sur cet appareil. Sans clé, les passagers répondent quand même, mais avec des phrases toutes prêtes.';
+  const key = !!getKey(), ok = key || R.localAI; $('#rpAi').checked = R.aiOn && ok; $('#rpAi').disabled = !ok; $('#rpKeyDel').hidden = !key;
+  $('#rpKey').placeholder = key ? 'Clé enregistrée sur cet appareil' : 'Clé Anthropic (payante, pour les adultes)';
+  $('#rpAiNote').textContent = !key && R.localAI ? (R.aiOn ? 'L’IA gratuite de cet ordinateur invente les réponses de tes passagers. Rien à payer.' : 'Gratuit : coche la case pour que l’IA de cet ordinateur fasse parler tes passagers. Pas besoin de clé.')
+    : key ? (R.aiOn ? 'Claude invente les réponses de tes passagers. Chaque réponse coûte un tout petit peu à l’adulte qui a donné la clé.' : 'Coche la case pour que Claude fasse parler tes passagers.')
+    : 'Gratuit : sans clé, les passagers répondent avec des phrases toutes prêtes. La vraie IA gratuite marche dans Chrome sur ordinateur. Une clé Anthropic est payante : seulement si un adulte le veut.';
   $('#bChat')?.classList.toggle('on', R.chatOn);
 }
 function renderChat(){
@@ -1013,7 +1015,7 @@ function buildUI(){
     <div class="rp-f"><span>Tirelire <b id="rpMoney"></b></span><label><input type="checkbox" id="rpFriends"> Amis qui font signe</label><label><input type="checkbox" id="rpVoice"> Voix des passagers</label></div>
     <div class="rp-t">Intelligence artificielle</div>
     <div class="rp-ai">
-      <label><input type="checkbox" id="rpAi"> Les passagers réfléchissent vraiment (Claude)</label>
+      <label><input type="checkbox" id="rpAi"> Les passagers réfléchissent vraiment</label>
       <div class="rp-key"><input id="rpKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé API Anthropic"><button id="rpKeyDel">Effacer</button></div>
       <p id="rpAiNote"></p>
     </div>
@@ -1049,6 +1051,7 @@ function setChat(on){
   toast(on ? 'Discussion affichée' : 'Discussion cachée : les passagers parlent toujours à voix haute');
   renderChat();
 }
-export function initRide(h){ H = h; buildUI(); refreshPanel(); window.__ride = R; }
+export function initRide(h){ H = h; buildUI(); refreshPanel(); window.__ride = R;
+  localAvailable().then(a => { R.localAI = a === 'yes'; if (R.localAI && localStorage.getItem('pt_ai') === null) R.aiOn = true; refreshPanel(); }); }
 // Entrée ouvre la discussion même quand personne n'est encore à bord
 export function focusChat(){ const c = $('#chat'); if (!c || !R.chatOn) return false; if (c.hidden){ R.chatUntil = Math.max(R.chatUntil || 0, R.t + 25); renderChat(); } $('#chatIn').focus(); return true; }
