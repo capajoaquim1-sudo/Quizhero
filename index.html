@@ -200,6 +200,17 @@
   .rp-f b{color:var(--h-t1);font-weight:600;font-variant-numeric:tabular-nums}
   .rp-f label{display:flex;align-items:center;gap:6px;cursor:pointer}
   .rp-f input{accent-color:#f2c230;width:16px;height:16px;margin:0}
+  .rp-ai{display:grid;gap:8px;font-size:13px;color:var(--h-t2)}
+  .rp-ai label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  .rp-ai label input{accent-color:#f2c230;width:16px;height:16px;margin:0}
+  .rp-key{display:flex;gap:4px}
+  .rp-key input{flex:1;min-width:0;height:34px;border-radius:8px;border:1px solid var(--h-line2);background:#1d1e21;color:var(--h-t1);padding:0 10px;font:14px Barlow,system-ui,sans-serif}
+  .rp-key input:focus{outline:none;border-color:rgba(242,194,48,.6)}
+  .rp-key button{height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--h-line);background:none;color:var(--h-t2);font:500 13px Barlow,system-ui,sans-serif}
+  .rp-key button[hidden]{display:none}
+  #rpAiNote{margin:0;font-size:12px;line-height:1.4;color:var(--h-t3)}
+  #chatLog p.think{animation:thk 1.2s ease-in-out infinite alternate}
+  @keyframes thk{from{opacity:.5}to{opacity:1}}
   /* carte */
   #mapbox{position:absolute;right:16px;top:16px;padding:4px;pointer-events:auto}
   #minimap{display:block;border-radius:8px;cursor:crosshair}
@@ -477,6 +488,6 @@
 <div id="overlay" hidden><div class="spin"></div><div id="ovtxt" style="font-size:18px">Chargement…</div><div id="ovsub" style="color:var(--mut);font-size:13px"></div><div id="ovbar" hidden><i></i></div></div>
 
 <script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/","three/examples/jsm/":"./addons/"}}</script>
-<script type="module" src="./js/main.js?v=27"></script>
+<script type="module" src="./js/main.js?v=28"></script>
 </body>
 </html>

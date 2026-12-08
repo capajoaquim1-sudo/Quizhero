@@ -1,17 +1,19 @@
 // Passagers : la famille qu'on invite, les clients du taxi, la ligne de bus, et la conversation à la voix ou par écrit
 import * as THREE from 'three';
-import { $, state, player, scene, toast, isTouch } from './core.js?v=27';
-import { tiles, roadNet, insideAnyBuilding } from './world.js?v=27';
-import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=27';
-import { drawMeter, drawBusScreen } from './interior.js?v=27';
+import { $, state, player, scene, toast, isTouch } from './core.js?v=28';
+import { tiles, roadNet, insideAnyBuilding } from './world.js?v=28';
+import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=28';
+import { drawMeter, drawBusScreen } from './interior.js?v=28';
+import { think, getKey, setKey } from './brain.js?v=28';
 
 let H = {};
 const R = {pax:[], walkers:[], waiting:[], mode:null, job:null, trip:null, offer:null, riddle:null, bus:null,
   family:new Set(), want:new Set(), leave:new Set(), log:[], voiceOn:true, t:0, nextChat:25, cool:{}, seen:new Set(), money:0, userName:null, music:null,
-  memo:{}, ask:null, friendsOn:true};
+  memo:{}, ask:null, friendsOn:true, aiOn:false, chatOn:true, aiHist:[], aiBusy:null};
 try {
   R.money = +localStorage.getItem('pt_money') || 0; R.voiceOn = localStorage.getItem('pt_voice') !== '0';
   R.userName = localStorage.getItem('pt_name') || null; R.memo = JSON.parse(localStorage.getItem('pt_memo') || '{}') || {}; R.friendsOn = localStorage.getItem('pt_friends') !== '0';
+  R.aiOn = localStorage.getItem('pt_ai') === '1'; R.chatOn = localStorage.getItem('pt_chat') !== '0';
 } catch { R.memo = {}; }
 // on retient le prénom et les goûts de l'enfant, seulement dans ce navigateur
 const savePrefs = () => { try { if (R.userName) localStorage.setItem('pt_name', R.userName); localStorage.setItem('pt_memo', JSON.stringify(R.memo)); } catch {} };
@@ -139,6 +141,8 @@ function playerSays(text){
   let to = talkers.find(q => { const n = norm(q.per.name).replace(/^(le|la|ton|ta|monsieur|madame|une|un) /, ''); return n.length > 2 && t.includes(n.split(' ')[0]); });
   const people = talkers.filter(q => !q.p.dog);
   if (!to) to = people.find(q => q.per === R.lastSpeaker) || (people.length ? pick(people) : pick(talkers));
+  // avec l'IA, Claude répond, sauf pour les petits jeux du moteur (devinette, « on y va ? »)
+  if (aiActive() && !(R.riddle && R.riddle.who === to.per) && !(R.offer && (YES.test(t) || NO.test(t)))) return aiTalk(text, to);
   // « Bonjour Maman, tu me racontes une blague ? » : on dit bonjour puis on répond au reste
   const gr = /^(salut|bonjour|coucou|hello|hey|bonsoir|yo)\b[ ,!]*/;
   let rest = t, hi = '';
@@ -398,6 +402,78 @@ function answer(per, raw, t){
   const short = raw.length > 30 ? raw.slice(0, 28) + '…' : raw;
   return pick(['Ah oui ? Raconte-moi !', 'C’est vrai ? Trop bien !', 'Ha ha, tu es drôle !', `« ${short} » ? J’aime bien !`, 'D’accord ! Et après ?']);
 }
+/* ---------------- passagers IA (Claude) ---------------- */
+const aiActive = () => R.aiOn && !!getKey();
+function describe(per){
+  const f = FAMILY.find(x => x.id === per.id);
+  if (per.dog) return 'le chien de la famille';
+  if (f) return {adult:'un parent', old:'un grand-parent', teen:'un ado de la famille', kid:'un enfant de la famille'}[f.kind] + (f.id === 'copain' ? ', le meilleur ami' : '');
+  if (per.friend) return 'un ami ou un proche qui faisait signe au bord de la route';
+  if (per.vip) return 'une célébrité dans la limousine';
+  if (per.kind === 'client') return {presse:'un client de taxi pressé', touriste:'un touriste étranger', mamie:'une vieille dame cliente du taxi', bavard:'un client très bavard'}[per.type] || 'un client du taxi';
+  if (per.kind === 'bus') return 'un voyageur du bus';
+  return 'un passager';
+}
+function nearPlaces(n = 8){
+  const L = [];
+  for (const t of tiles.values()){ if (!t.data) continue; for (const p of t.data.pois){ if (!p.name || !(p.prio >= 1)) continue; const d = Math.hypot(p.x - player.x, p.z - player.z); if (d < 1000) L.push([d, p]); } }
+  L.sort((a, b) => a[0] - b[0]);
+  const seen = new Set(), out = [];
+  for (const [d, p] of L){ if (seen.has(p.name)) continue; seen.add(p.name); out.push([d, p]); if (out.length >= n) break; }
+  return out;
+}
+function aiContext(to){
+  const talkers = R.pax.filter(q => !q.walking), me = R.memo;
+  const likes = [me.age && `${me.age} ans`, me.color && `couleur préférée : ${me.color}`, me.animal && `animal préféré : ${me.animal}`, me.food && `aime manger : ${me.food}`, me.job && `veut être ${me.job}`].filter(Boolean).join(', ');
+  const dest = destOf(), sp = state.vehicle || {};
+  const mode = R.mode === 'taxi' ? (sp.id === 'limo' ? 'soirée VIP en limousine' : 'service de taxi') : R.mode === 'bus' ? `ligne de bus ${R.bus?.line ?? ''}` : R.job?.friend ? 'on dépose un ami' : 'balade';
+  return [
+    '[État du jeu]',
+    `Ville : ${state.place?.name?.split(' – ')[0] || 'une ville'}${state.road?.name ? ', ' + state.road.name : ''}`,
+    `Véhicule : ${VEH_NAME[sp.id] || sp.name || 'une voiture'}, ${Math.round(Math.abs(player.v)*3.6)} km/h`,
+    `Moment : ${state.night > .5 ? 'la nuit' : 'le jour'}${H.weather?.() ? ', météo : ' + H.weather() : ''}`,
+    `Activité : ${mode}${dest ? ', on va à ' + dest.name : ''}`,
+    `Chauffeur : ${R.userName || 'prénom inconnu'}${likes ? ' (' + likes + ')' : ''}`,
+    `À bord : ${talkers.map(q => `${q.per.name} (${describe(q.per)})`).join(' ; ') || 'personne'}`,
+    to ? `L'enfant s'adresse sans doute à : ${to.per.name}` : '',
+    `Lieux proches : ${nearPlaces().map(([d, p]) => `${p.name} (${distTxt(d)})`).join(' ; ') || 'aucun'}`,
+  ].filter(Boolean).join('\n');
+}
+const MEMO_KEY = {couleur:'color', animal:'animal', plat:'food', metier:'job'};
+function remember(list){
+  for (const {key, value} of list || []){
+    const v = String(value || '').trim().slice(0, 30); if (!v) continue;
+    if (key === 'prenom'){ const n = nameFrom(v) || v.split(/\s+/)[0]; if (n && /^[\p{L}-]{2,20}$/u.test(n)) R.userName = n.charAt(0).toUpperCase() + n.slice(1); }
+    else if (key === 'age'){ const n = parseInt(v, 10); if (n > 0 && n < 100) R.memo.age = n; }
+    else if (MEMO_KEY[key]) R.memo[MEMO_KEY[key]] = v.toLowerCase();
+  }
+  savePrefs();
+}
+async function aiTalk(text, to, quiet = false){
+  if (R.aiBusy){ if (!quiet) R.aiQueue = {text, to}; return; }
+  R.aiBusy = to?.per || {name:'Un passager'}; renderChat();
+  const msg = quiet ? '(silence)' : `${R.userName || 'L’enfant'} : ${text}`;
+  try {
+    const out = await think(R.aiHist, aiContext(to), msg);
+    R.aiHist.push({role:'user', content:msg}, {role:'assistant', content:out.raw});
+    if (R.aiHist.length > 30) R.aiHist = R.aiHist.slice(-30);
+    const talkers = R.pax.filter(q => !q.walking); if (!talkers.length) return;
+    const sp = talkers.find(q => norm(q.per.name) === norm(out.speaker)) || talkers.find(q => norm(out.speaker).includes(norm(q.per.name))) || (to && talkers.includes(to) ? to : talkers[0]);
+    remember(out.remember); R.ask = null;
+    if (out.place && !R.job && !R.trip){ const p = nearPlaces(20).map(x => x[1]).find(p => norm(p.name) === norm(out.place)); if (p) R.offer = {place:p, who:sp.per}; }
+    R.aiBusy = null;
+    say(sp.per, String(out.text || '').trim().slice(0, 280) || '…');
+  } catch (e){
+    R.aiBusy = null;
+    if (e.code === 'auth'){ R.aiOn = false; try { localStorage.setItem('pt_ai', '0'); } catch {} refreshPanel(); sys('La clé IA est refusée. Demande à un adulte de la vérifier dans Passagers.'); }
+    else if (e.code === 'nokey'){ R.aiOn = false; refreshPanel(); }
+    else if (cool('aiErr', 120)) sys(e.code === 'rate' ? 'L’IA fait une pause, les passagers répondent tout seuls un moment.' : e.code === 'net' ? 'Pas de connexion pour l’IA, les passagers répondent tout seuls.' : 'L’IA n’a pas pu répondre, les passagers répondent tout seuls.');
+    if (!quiet && to && R.pax.includes(to)) say(to.per, answer(to.per, text, norm(text)));
+  } finally {
+    R.aiBusy = null; renderChat();
+    const q = R.aiQueue; R.aiQueue = null; if (q && R.pax.includes(q.to)) aiTalk(q.text, q.to);
+  }
+}
 // petites phrases spontanées pendant le trajet
 function chatter(){
   const talkers = R.pax.filter(q => !q.walking); if (!talkers.length) return;
@@ -406,6 +482,7 @@ function chatter(){
   const p = nearPoi(90, q => q.prio >= 2 && !R.seen.has(q.name));
   if (p && Math.random() < .7){ R.seen.add(p.name); return say(per, pick([`Regarde ! C’est ${p.name} !`, `Oh, ${p.name} ! Je connais.`, `Tu as vu ${p.name}, là ?`])); }
   if (Math.random() < .3 && pairTalk()) return;
+  if (aiActive() && !R.aiBusy && Math.random() < .5) return aiTalk('', pp, true);
   if ((fam || per.friend || per.type === 'bavard' || per.type === 'mamie' || per.vip) && !R.riddle && !R.offer && (!R.ask || R.t - R.ask.t > 90) && Math.random() < .45){ const q = nextQuestion(per); if (q) return say(per, q); }
   if ((fam || per.friend) && Math.random() < .25){ const l = memoryLine(); if (l) return say(per, l); }
   if (fam && !R.trip && !R.offer && !R.job && Math.random() < .35){ const q = nearPoi(1000, q => q.prio >= 1 && Math.hypot(q.x - player.x, q.z - player.z) > 150 && !R.seen.has(q.name)); if (q){ R.offer = {place:q, who:per}; return say(per, `Et si on allait à ${q.name} ? Dis oui !`); } }
@@ -856,6 +933,7 @@ const ICON = {
   close:'<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   mic:'<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   send:'<svg class="i" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7-7-1z"/></svg>',
+  chat:'<svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>',
   people:'<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg>',
 };
 function setMode(m){
@@ -898,13 +976,18 @@ function refreshPanel(){
   $('#rpSeats').textContent = n ? `${R.pax.length} sur ${n} places` : 'Pas de place passager';
   $('#rpMoney').textContent = money(R.money);
   $('#rpVoice').checked = R.voiceOn; $('#rpFriends').checked = R.friendsOn;
+  const key = !!getKey(); $('#rpAi').checked = R.aiOn && key; $('#rpAi').disabled = !key; $('#rpKeyDel').hidden = !key;
+  $('#rpKey').placeholder = key ? 'Clé enregistrée sur cet appareil' : 'Clé API Anthropic (sk-ant-…)';
+  $('#rpAiNote').textContent = key ? (R.aiOn ? 'Claude invente les réponses de tes passagers. Chaque réponse coûte un tout petit peu à l’adulte qui a donné la clé.' : 'Coche la case pour que Claude fasse parler tes passagers.')
+    : 'Demande à un adulte : il crée une clé sur console.anthropic.com et la colle ici. Elle reste seulement sur cet appareil. Sans clé, les passagers répondent quand même, mais avec des phrases toutes prêtes.';
+  $('#bChat')?.classList.toggle('on', R.chatOn);
 }
 function renderChat(){
   const box = $('#chat'); if (!box) return;
-  const show = R.pax.length > 0 || !!R.mode || !!R.job || R.t < (R.chatUntil || 0) || R.t - (R.log.at(-1)?.t ?? -99) < 15;
+  const show = R.chatOn && (R.pax.length > 0 || !!R.mode || !!R.job || R.t < (R.chatUntil || 0) || R.t - (R.log.at(-1)?.t ?? -99) < 15);
   box.hidden = !show; document.body.classList.toggle('chatting', show);
   const n = isTouch ? 2 : 4;
-  $('#chatLog').innerHTML = R.log.slice(-n).map(m => `<p class="${m.cls || ''}">${m.who ? `<b>${esc(m.who)}</b>` : ''}${esc(m.text)}</p>`).join('') || `<p class="sys">${R.pax.length ? 'Parle à tes passagers : écris ou appuie sur le micro' : 'Dis par exemple « Maman, viens ! » pour inviter quelqu’un'}</p>`;
+  $('#chatLog').innerHTML = R.log.slice(-n).map(m => `<p class="${m.cls || ''}">${m.who ? `<b>${esc(m.who)}</b>` : ''}${esc(m.text)}</p>`).join('') + (R.aiBusy ? `<p class="sys think">${esc(R.aiBusy.name)} réfléchit…</p>` : '') || `<p class="sys">${R.pax.length ? 'Parle à tes passagers : écris ou appuie sur le micro' : 'Dis par exemple « Maman, viens ! » pour inviter quelqu’un'}</p>`;
 }
 function renderStatus(){
   const s = $('#chatStat'); if (!s) return;
@@ -918,6 +1001,8 @@ function buildUI(){
   const hud = $('#hud');
   const b = document.createElement('button'); b.id = 'bRide'; b.setAttribute('aria-label', 'Passagers'); b.innerHTML = ICON.people + '<span>Passagers</span>';
   $('#btns').insertBefore(b, $('#bCam')); b.onclick = () => togglePanel();
+  const bc = document.createElement('button'); bc.id = 'bChat'; bc.setAttribute('aria-label', 'Discussion'); bc.innerHTML = ICON.chat + '<span>Discussion</span>';
+  $('#btns').insertBefore(bc, $('#bCam')); bc.onclick = () => setChat(!R.chatOn);
   hud.insertAdjacentHTML('beforeend', `
   <div id="ridePanel" class="hp" hidden>
     <div class="rp-h"><b>Passagers</b><span id="rpSeats"></span><button id="rpClose" aria-label="Fermer">${ICON.close}</button></div>
@@ -926,6 +1011,12 @@ function buildUI(){
     <div class="rp-t">Travailler</div>
     <div class="rp-jobs"><button id="mTaxi"><b>Taxi</b><span></span></button><button id="mBus"><b>Ligne de bus</b><span></span></button></div>
     <div class="rp-f"><span>Tirelire <b id="rpMoney"></b></span><label><input type="checkbox" id="rpFriends"> Amis qui font signe</label><label><input type="checkbox" id="rpVoice"> Voix des passagers</label></div>
+    <div class="rp-t">Intelligence artificielle</div>
+    <div class="rp-ai">
+      <label><input type="checkbox" id="rpAi"> Les passagers réfléchissent vraiment (Claude)</label>
+      <div class="rp-key"><input id="rpKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé API Anthropic"><button id="rpKeyDel">Effacer</button></div>
+      <p id="rpAiNote"></p>
+    </div>
   </div>
   <div id="chat" class="hp" hidden>
     <div id="chatStat"></div>
@@ -942,11 +1033,22 @@ function buildUI(){
   $('#mBus').onclick = () => { unlockVoice(); setMode('bus'); };
   $('#rpVoice').onchange = e => { R.voiceOn = e.target.checked; try { localStorage.setItem('pt_voice', R.voiceOn ? '1' : '0'); } catch {} if (!R.voiceOn) speechSynthesis?.cancel(); };
   $('#rpFriends').onchange = e => { R.friendsOn = e.target.checked; try { localStorage.setItem('pt_friends', R.friendsOn ? '1' : '0'); } catch {} if (!R.friendsOn && R.job?.friend && R.job.stage === 'pickup'){ scene.remove(R.job.p.root); R.waiting = R.waiting.filter(q => q.p !== R.job.p); R.job = null; renderStatus(); } };
+  $('#rpAi').onchange = e => { R.aiOn = e.target.checked; try { localStorage.setItem('pt_ai', R.aiOn ? '1' : '0'); } catch {} refreshPanel(); if (R.aiOn && getKey()) sys('Les passagers réfléchissent maintenant avec l’IA.'); };
+  $('#rpKey').onchange = e => { const k = e.target.value.trim(); e.target.value = ''; if (!k) return; setKey(k); R.aiOn = true; try { localStorage.setItem('pt_ai', '1'); } catch {} refreshPanel(); sys('Clé enregistrée sur cet appareil. Les passagers réfléchissent avec l’IA.'); };
+  $('#rpKeyDel').onclick = () => { setKey(''); R.aiOn = false; try { localStorage.setItem('pt_ai', '0'); } catch {} refreshPanel(); };
   $('#chatForm').onsubmit = e => { e.preventDefault(); unlockVoice(); const i = $('#chatIn'), t = i.value.trim(); if (t){ i.value = ''; playerSays(t); } if (isTouch) i.blur(); };
   $('#chatMic').onclick = () => { unlockVoice(); listen(); };
   if (!SR) $('#chatMic').hidden = true;
   addEventListener('pointerdown', unlockVoice, {once:true});
 }
-export function initRide(h){ H = h; buildUI(); window.__ride = R; }
+// on peut cacher ou remettre la discussion ; les passagers parlent toujours à voix haute
+function setChat(on){
+  R.chatOn = on; try { localStorage.setItem('pt_chat', on ? '1' : '0'); } catch {}
+  $('#bChat').classList.toggle('on', on); if (on) R.chatUntil = Math.max(R.chatUntil || 0, R.t + 25);
+  if (!on && rec) rec.stop();
+  toast(on ? 'Discussion affichée' : 'Discussion cachée : les passagers parlent toujours à voix haute');
+  renderChat();
+}
+export function initRide(h){ H = h; buildUI(); refreshPanel(); window.__ride = R; }
 // Entrée ouvre la discussion même quand personne n'est encore à bord
-export function focusChat(){ const c = $('#chat'); if (!c) return false; if (c.hidden){ R.chatUntil = Math.max(R.chatUntil || 0, R.t + 25); renderChat(); } $('#chatIn').focus(); return true; }
+export function focusChat(){ const c = $('#chat'); if (!c || !R.chatOn) return false; if (c.hidden){ R.chatUntil = Math.max(R.chatUntil || 0, R.t + 25); renderChat(); } $('#chatIn').focus(); return true; }
