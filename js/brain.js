@@ -47,8 +47,27 @@ async function getClient(){
   return client;
 }
 
+// IA gratuite intégrée au navigateur (Chrome sur ordinateur) : rien à payer, elle tourne sur l'appareil
+let local = null, localState = null;
+export async function localAvailable(){
+  if (localState) return localState;
+  try { if (!('LanguageModel' in self)) return localState = 'no';
+    const a = await LanguageModel.availability({expectedInputs:[{type:'text', languages:['fr']}], expectedOutputs:[{type:'text', languages:['fr']}]});
+    return localState = a === 'unavailable' ? 'no' : 'yes';
+  } catch { return localState = 'no'; }
+}
+async function thinkLocal(context, text){
+  if (!local) local = await LanguageModel.create({initialPrompts:[{role:'system', content:SYSTEM}],
+    expectedInputs:[{type:'text', languages:['fr']}], expectedOutputs:[{type:'text', languages:['fr']}]});
+  let raw;
+  try { raw = await local.prompt(`${context}\n\n${text}`, {responseConstraint:FORMAT.schema}); }
+  catch (e){ try { local.destroy(); } catch {} local = null; throw Object.assign(new Error(e.message), {code:'local'}); }
+  return {...JSON.parse(raw), raw};
+}
+
 // history : messages précédents (user/assistant), context : état du jeu, text : ce que vient de dire l'enfant
 export async function think(history, context, text){
+  if (!getKey()) return thinkLocal(context, text);
   const c = await getClient();
   const messages = [...history, {role:'user', content:`${context}\n\n${text}`}];
   let res;
