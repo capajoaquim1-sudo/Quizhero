@@ -4,7 +4,7 @@ import { TilesRenderer, CesiumIonAuthPlugin } from '../lib/tiles/index.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from '../lib/bvh/index.module.js';
-import { scene, state, player, toast, isTouch as isTouchDev } from './core.js?v=26';
+import { scene, state, player, toast, isTouch as isTouchDev } from './core.js?v=27';
 
 const GOOGLE_ASSET = 2275207;           // « Google Photorealistic 3D Tiles » dans Cesium ion
 const DEG = Math.PI/180;

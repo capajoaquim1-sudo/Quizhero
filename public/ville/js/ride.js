@@ -1,14 +1,20 @@
 // Passagers : la famille qu'on invite, les clients du taxi, la ligne de bus, et la conversation à la voix ou par écrit
 import * as THREE from 'three';
-import { $, state, player, scene, toast, isTouch } from './core.js?v=26';
-import { tiles, roadNet, insideAnyBuilding } from './world.js?v=26';
-import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=26';
-import { drawMeter, drawBusScreen } from './interior.js?v=26';
+import { $, state, player, scene, toast, isTouch } from './core.js?v=27';
+import { tiles, roadNet, insideAnyBuilding } from './world.js?v=27';
+import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=27';
+import { drawMeter, drawBusScreen } from './interior.js?v=27';
 
 let H = {};
 const R = {pax:[], walkers:[], waiting:[], mode:null, job:null, trip:null, offer:null, riddle:null, bus:null,
-  family:new Set(), want:new Set(), leave:new Set(), log:[], voiceOn:true, t:0, nextChat:25, cool:{}, seen:new Set(), money:0, userName:null, music:null};
-try { R.money = +localStorage.getItem('pt_money') || 0; R.voiceOn = localStorage.getItem('pt_voice') !== '0'; } catch {}
+  family:new Set(), want:new Set(), leave:new Set(), log:[], voiceOn:true, t:0, nextChat:25, cool:{}, seen:new Set(), money:0, userName:null, music:null,
+  memo:{}, ask:null, friendsOn:true};
+try {
+  R.money = +localStorage.getItem('pt_money') || 0; R.voiceOn = localStorage.getItem('pt_voice') !== '0';
+  R.userName = localStorage.getItem('pt_name') || null; R.memo = JSON.parse(localStorage.getItem('pt_memo') || '{}') || {}; R.friendsOn = localStorage.getItem('pt_friends') !== '0';
+} catch { R.memo = {}; }
+// on retient le prénom et les goûts de l'enfant, seulement dans ce navigateur
+const savePrefs = () => { try { if (R.userName) localStorage.setItem('pt_name', R.userName); localStorage.setItem('pt_memo', JSON.stringify(R.memo)); } catch {} };
 const saveMoney = () => { try { localStorage.setItem('pt_money', R.money.toFixed(2)); } catch {} };
 const pick = a => a[Math.floor(Math.random()*a.length)];
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’`]/g, "'").replace(/\s+/g, ' ').trim();
@@ -38,6 +44,21 @@ const STARS = [
   {type:'star', name:'Un footballeur', hello:'Salut ! On a gagné le match, on fait la fête !', look:{shirt:'#f2f0ea', pants:'#1f2329', hair:'#1a1a1a', skin:'#5e3b26'}},
   {type:'star', name:'Une princesse', female:true, hello:'Bonsoir chauffeur. Quel joli carrosse !', look:{female:true, hairStyle:'bun', hair:'#e8c27a', shirt:'#e9b8d0', dress:true}},
 ];
+// des amis qui font signe au bord de la route
+const FRIENDS = [
+  {name:'Tata Julie', female:true, you:'mon chou', hello:'Coucou ! Quelle chance que tu passes par là !', look:{female:true, hairStyle:'long', hair:'#c9a15b', shirt:'#2aa6a0', pants:'#2d3e66'}},
+  {name:'Tonton Paul', you:'champion', hello:'Salut champion ! Tu tombes bien, j’ai raté mon bus !', look:{hair:'#3b2416', shirt:'#b5332e', pants:'#2d3e66', beard:true}},
+  {name:'Ta maîtresse', female:true, you:'mon grand', hello:'Bonjour ! Oh, c’est toi qui conduis ? Je suis impressionnée !', look:{female:true, hairStyle:'bun', hair:'#5a3a22', shirt:'#6a5acd', pants:'#2d2d2d', glasses:true}},
+  {name:'Le voisin Marcel', old:true, you:'mon petit', hello:'Bonjour, bonjour ! Mes jambes sont fatiguées, merci de t’arrêter.', look:{old:true, hairStyle:'bald', hair:'#bfbfbf', shirt:'#7a6a4f', pants:'#40546e', hat:'#3a3a3a', longSleeves:true}},
+  {name:'Ton cousin Lucas', kid:true, you:'cousin', hello:'Trop bien, c’est toi ! Je peux monter ?', look:{kid:true, hair:'#c9a15b', shirt:'#3a7bd5', pants:'#262626'}},
+  {name:'Ta cousine Chloé', kid:true, female:true, you:'toi', hello:'Coucou ! Tu m’emmènes ? S’il te plaît !', look:{kid:true, female:true, hairStyle:'pigtails', hair:'#8a5a2b', shirt:'#ff7aa8', dress:true}},
+  {name:'Le facteur', you:'chauffeur', hello:'Bonjour ! Mon vélo est crevé, tu peux m’avancer ?', look:{shirt:'#f2c230', pants:'#1f3e73', hat:'#1f3e73', hair:'#2a1b12'}},
+  {name:'Ta copine Jade', kid:true, female:true, you:'toi', hello:'Salut ! On fait la course jusqu’au parc ? Non, je monte avec toi !', look:{kid:true, female:true, hairStyle:'long', hair:'#1a1a1a', skin:'#8d5a3b', shirt:'#9b59b6', pants:'#2d3e66'}},
+];
+function friendPersona(){
+  const f = pick(FRIENDS), kind = f.kid ? 'kid' : f.old ? 'old' : 'adult';
+  return {...f, kind, friend:true, voice:{pitch:(f.female ? 1.18 : .88)*(f.kid ? 1.4 : f.old ? .9 : 1), rate:f.old ? .9 : f.kid ? 1.1 : 1}};
+}
 const RADIO = {name:'Centrale', voice:{pitch:.95, rate:1.05}, kind:'radio'};
 const ANNONCE = {name:'Annonce', female:true, voice:{pitch:1.05, rate:.95}, kind:'radio'};
 function clientPersona(){
@@ -99,6 +120,16 @@ const sys = text => logMsg('', text, 'sys');
 function playerSays(text){
   logMsg(R.userName || 'Toi', text, 'me');
   const t = norm(text), talkers = R.pax.filter(q => !q.walking);
+  // « Maman, viens ! », « On prend Papi et le chien » : on invite la famille à la voix
+  if (/\b(invite|inviter|viens|venez|monte|montez|on prend|prends|on emmene|emmene|appelle|on va chercher|va chercher)\b/.test(t) && !/\bdescend/.test(t)){
+    const ids = FAMILY.filter(f => t.includes(norm(f.name).replace(/^(le|la|ton|ta) /, ''))).map(f => f.id).filter(id => !R.family.has(id));
+    if (ids.length){
+      for (const id of ids) toggleFamily(id);
+      const ok = ids.filter(id => R.family.has(id)).map(id => FAMILY.find(f => f.id === id).name);
+      if (ok.length) setTimeout(() => sys(`${ok.join(' et ')} arrive${ok.length > 1 ? 'nt' : ''} ! ${Math.abs(player.v) > .8 ? 'Arrête-toi pour qu’on puisse monter.' : ''}`), 300);
+      return;
+    }
+  }
   if (!talkers.length){
     if (R.mode === 'taxi' || R.mode === 'bus') setTimeout(() => say(RADIO, pick(['Bien reçu, chauffeur !', 'Message reçu. Bonne route !', 'Ici la centrale : on t’écoute, continue comme ça !'])), 700);
     else setTimeout(() => sys('Il n’y a personne avec toi. Ouvre Passagers pour inviter ta famille ou prendre des clients.'), 300);
@@ -156,6 +187,128 @@ function setTrip(p, who){
 const YES = /\b(oui|ouais|ok|okay|d'?accord|vas[- ]?y|allez|yes|bien sur|carrement|go|volontiers|avec plaisir|pourquoi pas)\b/;
 const NO = /\b(non|nan|pas envie|plus tard|une autre fois|no)\b/;
 
+/* ---------------- les passagers posent des questions et se souviennent des réponses ---------------- */
+const NOTNAME = new Set(['je', 'j', 'm', 'moi', 'c', 'est', 'c\'est', 'mon', 'ma', 'nom', 'prenom', 'appelle', 'm\'appelle', 'suis', 'je suis', 'euh', 'ben', 'bah', 'alors', 'hein', 'oui', 'non', 'ok', 'tu', 'le', 'la', 'et', 'toi', 'bonjour', 'salut', 'coucou',
+  'pourquoi', 'quoi', 'comment', 'rien', 'personne', 'secret', 'devine', 'bof', 'hmm', 'ah', 'oh', 'hey', 'merci', 'maman', 'papa', 'mamie', 'papi', 'chauffeur', 'stop', 'attends', 'quel', 'quelle', 'qui', 'ou', 'vas', 'va', 'allez', 'aussi', 'pas', 'sais']);
+function nameFrom(raw){
+  if (/\?/.test(raw)) return null;
+  const words = raw.replace(/[.,!?;:«»"]/g, ' ').split(/\s+/).filter(Boolean);
+  for (const w of words){
+    const n = norm(w); if (NOTNAME.has(n) || n.includes("'") || !/^[a-z\-]{2,16}$/.test(n)) continue;
+    return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  }
+  return null;
+}
+const NUM = {un:1, deux:2, trois:3, quatre:4, cinq:5, six:6, sept:7, huit:8, neuf:9, dix:10, onze:11, douze:12, treize:13, quatorze:14, quinze:15};
+const ageOf = w => { const n = /^\d+$/.test(w) ? +w : NUM[w]; return n > 0 && n < 100 ? n : null; };
+const COLORS = ['rouge', 'bleu', 'vert', 'jaune', 'rose', 'violet', 'orange', 'noir', 'blanc', 'gris', 'marron', 'turquoise', 'dore', 'argent', 'arc-en-ciel'];
+const ANIMALS = {chien:'Ouaf ! Le chien, c’est le meilleur ami de l’homme.', chat:'Miaou ! Tu savais que les chats dorment presque toute la journée ?', lapin:'Un lapin ! Avec ses grandes oreilles, il entend tout.',
+  cheval:'Hiii ! Un cheval peut dormir debout, tu le savais ?', dinosaure:'Roaaar ! Certains dinosaures étaient plus longs qu’un bus !', lion:'Roaaar ! Le lion, c’est le roi de la savane.', tigre:'Le tigre a des rayures, et chaque tigre a des rayures différentes !',
+  elephant:'L’éléphant ! Il peut boire avec sa trompe, comme avec une paille.', girafe:'La girafe a un cou tellement long qu’elle mange en haut des arbres !', dauphin:'Les dauphins parlent entre eux avec des petits sifflements !',
+  requin:'Un requin ! Il a plusieurs rangées de dents.', panda:'Le panda mange du bambou toute la journée !', licorne:'Une licorne ! Elle est magique, avec sa corne qui brille.', oiseau:'Cui cui ! Les oiseaux peuvent voler très haut.',
+  poisson:'Blub blub ! Les poissons respirent sous l’eau.', hamster:'Un hamster ! Il cache sa nourriture dans ses joues.', singe:'Hou hou ha ha ! Le singe adore grimper aux arbres.', loup:'Ahouuu ! Le loup hurle à la lune.',
+  renard:'Le renard est très malin !', ours:'Grrr ! L’ours dort tout l’hiver.', tortue:'La tortue avance doucement, mais elle arrive toujours !', serpent:'Sssss ! Le serpent n’a pas de pattes.', souris:'Couic ! La petite souris passe sous les portes.',
+  vache:'Meuh ! La vache nous donne du lait.', cochon:'Groin groin ! Le cochon adore la boue.', poule:'Cot cot ! La poule pond des œufs.', papillon:'Le papillon a des ailes de toutes les couleurs !', koala:'Le koala dort dans les arbres !', pingouin:'Le pingouin marche en se dandinant, trop mignon !'};
+const art = a => /^[aeiouh]/.test(a) ? 'l’' + a : 'le ' + a;
+const FOODS = ['pizza', 'frites', 'pates', 'glace', 'chocolat', 'burger', 'hamburger', 'crepe', 'gateau', 'fraise', 'pomme', 'banane', 'bonbon', 'sushi', 'raclette', 'fondue', 'nuggets', 'croissant', 'soupe', 'riz', 'poulet', 'spaghetti', 'lasagne', 'couscous', 'tacos', 'kebab', 'gaufre', 'cookie', 'yaourt', 'carotte', 'tomate', 'puree'];
+const JOBS = [[/pompier/, 'pompier', 'fire'], [/polic/, 'policier', 'police'], [/(chauffeur|conducteur) de bus/, 'chauffeur de bus', 'bus'], [/taxi/, 'chauffeur de taxi', 'taxi'], [/(train|conducteur de train)/, 'conducteur de train', 'train'],
+  [/(pilote|course)/, 'pilote de course', 'sport'], [/(agricult|fermier|tracteur)/, 'agriculteur', 'tractor'], [/(camion|routier)/, 'routier', 'truck'], [/(docteur|medecin)/, 'docteur'], [/(veterinaire)/, 'vétérinaire'],
+  [/(maitre|maitresse|prof)/, 'maître d’école'], [/(astronaute|fusee)/, 'astronaute'], [/(foot)/, 'footballeur'], [/(cuisin|chef)/, 'cuisinier'], [/(chanteu|musicien)/, 'chanteur'], [/(youtub|streamer)/, 'youtubeur'], [/(policiere)/, 'policière', 'police'], [/(boulanger)/, 'boulanger'], [/(architect)/, 'architecte'], [/(pilote d'avion|avion)/, 'pilote d’avion']];
+const VEH_NAME = {fire:'le camion de pompiers', police:'la voiture de police', bus:'le bus', taxi:'le taxi', train:'le petit train', sport:'la voiture de sport', tractor:'le tracteur', truck:'le camion'};
+const QUESTIONS = [
+  ['name', () => !R.userName, 'Au fait, comment tu t’appelles ?'],
+  ['age', () => !R.memo.age, 'Tu as quel âge maintenant ?'],
+  ['color', () => !R.memo.color, 'C’est quoi, ta couleur préférée ?'],
+  ['animal', () => !R.memo.animal, 'Et ton animal préféré, c’est lequel ?'],
+  ['food', () => !R.memo.food, 'Qu’est-ce que tu aimes le plus manger ?'],
+  ['job', () => !R.memo.job, 'Qu’est-ce que tu veux faire comme métier, plus tard ?'],
+  ['day', () => true, 'Qu’est-ce que tu as fait de beau aujourd’hui ?'],
+  ['place', () => true, 'Tu préfères la mer ou la montagne ?'],
+];
+function nextQuestion(per){
+  const list = QUESTIONS.filter(([k, ok]) => ok() && !(R.asked ??= new Set()).has(k));
+  if (!list.length) return null;
+  const [key, , q] = list[0][0] === 'name' || Math.random() < .5 ? list[0] : pick(list);
+  R.asked.add(key); R.ask = {who:per, key, t:R.t};
+  return (R.userName && key !== 'name' && Math.random() < .5 ? R.userName + ', ' + q.charAt(0).toLowerCase() + q.slice(1) : q);
+}
+function answerAsk(per, raw, t){
+  const a = R.ask, k = a.key, fam = !!FAMILY.find(f => f.id === per.id); let m;
+  if (k === 'name'){
+    if (/(je sais pas|secret|devine)/.test(t)){ R.ask = null; return 'Un secret ? D’accord, chauffeur mystère !'; }
+    const n = (/(m'appelle|c'est|suis|prenom|nom)/.test(t) || t.split(' ').length <= 3) && !YES.test(t) && !NO.test(t) ? nameFrom(raw) : null;
+    if (!n) return null;
+    R.userName = n; savePrefs(); R.ask = null;
+    return fam ? `${n} ! Bien sûr, je le savais, je voulais juste te l’entendre dire. Hihi !` : pick([`${per.female ? 'Enchantée' : 'Enchanté'}, ${n} ! C’est un très joli prénom.`, `${n} ! Quel beau prénom. Moi c’est ${per.name}.`]);
+  }
+  if (k === 'age'){
+    m = t.match(/\b(\d{1,2}|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze)\b/); const n = m && ageOf(m[1]); if (!n) return null;
+    R.memo.age = n; savePrefs(); R.ask = null;
+    return n <= 10 ? `${n} ans ! Comme tu as grandi ! Et tu conduis déjà !` : `${n} ans ! Presque l’âge du permis !`;
+  }
+  if (k === 'color'){
+    const c = COLORS.find(c => t.includes(c)); if (!c) return null;
+    const nice = c === 'dore' ? 'doré' : c; R.memo.color = nice; savePrefs(); R.ask = null;
+    return pick([`Le ${nice} ! Moi aussi j’adore le ${nice}.`, `Le ${nice} ? Super choix ! On va chercher des voitures ${nice}s sur la route.`]);
+  }
+  if (k === 'animal'){
+    const an = Object.keys(ANIMALS).find(x => t.includes(x)); if (!an) return null;
+    R.memo.animal = an; savePrefs(); R.ask = null; return ANIMALS[an];
+  }
+  if (k === 'food'){
+    const f = FOODS.find(x => t.includes(x)); if (!f && t.length < 3) return null;
+    const nice = f ? (f === 'pates' ? 'les pâtes' : f === 'puree' ? 'la purée' : f === 'crepe' ? 'les crêpes' : f === 'gateau' ? 'les gâteaux' : (/s$/.test(f) ? 'les ' : 'la ') + f) : raw.slice(0, 30);
+    R.memo.food = nice; savePrefs(); R.ask = null;
+    const p = nearPoi(900, q => FOOD.test(q.icon || ''));
+    if (p && !R.job && !R.trip){ R.offer = {place:p, who:per}; return `Miam, ${nice} ! Ça me donne faim. Il y a ${p.name} pas loin, on y va ?`; }
+    return `Miam, ${nice} ! Moi aussi j’adore ça.`;
+  }
+  if (k === 'job'){
+    const j = JOBS.find(([re]) => re.test(t)); R.ask = null;
+    if (!j){ if (t.length < 3) return null; return pick(['Super idée ! Tu seras le meilleur.', 'Waouh, c’est un très beau métier !']); }
+    R.memo.job = j[1]; savePrefs();
+    return j[2] && j[2] !== state.vehicle.id ? `${j[1].charAt(0).toUpperCase() + j[1].slice(1)} ? Génial ! Tu peux déjà t’entraîner : prends ${VEH_NAME[j[2]]} dans le menu !` : `${j[1].charAt(0).toUpperCase() + j[1].slice(1)} ? Génial ! Tu t’entraînes déjà, je vois !`;
+  }
+  if (k === 'place'){ R.ask = null; return /mer|plage/.test(t) ? 'La mer ! Les vagues, le sable, les châteaux de sable… trop bien !' : /montagne|neige|ski/.test(t) ? 'La montagne ! On fera un bonhomme de neige ensemble.' : 'Moi j’aime les deux !'; }
+  R.ask = null;
+  return pick(['Trop bien ! Raconte-moi encore.', 'Ah oui ? Ça a l’air génial !', 'Waouh, quelle journée !', 'C’est super ! Moi j’ai fait une grande balade avec toi.']);
+}
+// petites conversations entre passagers
+const PAIRS = [
+  ['adult', 'adult', 'Tu as bien fermé la porte de la maison ?', 'Oui, oui, ne t’inquiète pas !'],
+  ['kid', 'kid', 'C’est moi qui suis à côté de la fenêtre !', 'Non, c’est moi ! Bon d’accord, chacun son tour.'],
+  ['kid', 'adult', 'On pourra acheter une glace ?', 'Peut-être, si tout le monde est sage !'],
+  ['old', 'kid', 'Tu veux un bonbon à la menthe ?', 'Oh oui, merci !'],
+  ['teen', 'adult', 'Je peux mettre ma musique ?', 'D’accord, mais pas trop fort !'],
+  ['old', 'old', 'Tu te souviens de notre première voiture ?', 'Bien sûr ! Elle était toute petite et toute rouge.'],
+  ['adult', 'kid', 'Tout le monde a bien attaché sa ceinture ?', 'Ouiii !'],
+  ['teen', 'kid', 'Je parie que je vois un camion avant toi !', 'Non, moi d’abord !'],
+  ['old', 'adult', 'Notre chauffeur conduit drôlement bien, tu ne trouves pas ?', 'Oh oui, je suis tellement fier !'],
+  ['any', 'any', 'Regarde comme c’est joli par la fenêtre.', 'Oui, c’est magnifique !'],
+  ['any', 'dog', 'Il est content, le chien, hein ?', 'Ouaf ouaf ! (il remue la queue)'],
+];
+function pairTalk(){
+  const fam = R.pax.filter(q => !q.walking && FAMILY.find(f => f.id === q.per.id));
+  if (fam.length < 2) return false;
+  const ok = (q, k) => k === 'dog' ? q.per.dog : !q.per.dog && (k === 'any' || q.per.kind === k);
+  for (const [ka, kb, la, lb] of [...PAIRS].sort(() => Math.random() - .5)){
+    const a = fam.find(q => ok(q, ka)), b = a && fam.find(q => q !== a && ok(q, kb));
+    if (!a || !b || !cool('pair:' + la, 400)) continue;
+    say(a.per, la); setTimeout(() => { if (R.pax.includes(b)) say(b.per, b.per.female ? lb.replace(/\bfier\b/, 'fière') : lb); }, 2600 + la.length*45);
+    return true;
+  }
+  return false;
+}
+function memoryLine(){
+  const me = R.memo, nm = R.userName ? R.userName + ', ' : '', L = [];
+  if (me.color) L.push(`${nm}tu as vu ? Il y a une voiture ${me.color} là-bas, ta couleur préférée !`);
+  if (me.animal) L.push(`Je pense à ${art(me.animal)}, ton animal préféré. Tu crois qu’on va en voir un ?`);
+  if (me.job) L.push(`${me.job.charAt(0).toUpperCase() + me.job.slice(1)} plus tard ? Tu conduis déjà comme un pro !`);
+  if (me.food) L.push(`Ça me donne envie de manger ${me.food}, comme toi !`);
+  if (me.age) L.push(`Seulement ${me.age} ans, et tu conduis déjà comme un pro !`);
+  return L.length ? pick(L) : null;
+}
+
 function answer(per, raw, t){
   const k = per.kind, fam = !!FAMILY.find(f => f.id === per.id), kid = k === 'kid', old = k === 'old' || per.type === 'mamie', you = per.you || 'chauffeur';
   const nm = R.userName ? ' ' + R.userName : '';
@@ -165,16 +318,29 @@ function answer(per, raw, t){
     const r = R.riddle; R.riddle = null;
     return r.a.some(a => t.includes(a)) ? pick(['Bravo ! C’est exactement ça !', 'Oui ! Tu es trop fort !', 'Gagné ! Tu as trouvé !']) : `Non… c’était ${r.ans} ! On en refait une ?`;
   }
+  if (R.ask && R.t - R.ask.t < 90){ const r = answerAsk(per, raw, t); if (r) return r; }
   if (R.offer && (R.offer.who === per || YES.test(t) || NO.test(t))){
     if (YES.test(t)){ const p = R.offer.place; setTrip(p, per); return `Super ! Direction ${p.name}. Je te montre le chemin sur l’écran !`; }
     if (NO.test(t)){ R.offer = null; return 'D’accord, une autre fois !'; }
   }
   let m;
-  if ((m = t.match(/(?:je m'appelle|mon nom c'est|mon prenom c'est|moi c'est)\s+([a-z\- ]{2,20})/))){
-    const n = m[1].trim().split(' ')[0]; R.userName = n.charAt(0).toUpperCase() + n.slice(1);
-    return fam ? `Je sais bien que tu t’appelles ${R.userName}, voyons ! Hihi.` : `Enchanté, ${R.userName} ! C’est un très joli prénom.`;
+  if (/(?:je m'appelle|mon nom c'est|mon prenom c'est|moi c'est|mon prenom est|mon nom est)\s+[a-z]/.test(t)){
+    const n = nameFrom(raw); if (n){ R.userName = n; savePrefs();
+      return fam ? `Je sais bien que tu t’appelles ${R.userName}, voyons ! Hihi.` : `${per.female ? 'Enchantée' : 'Enchanté'}, ${R.userName} ! C’est un très joli prénom.`; }
   }
-  if ((m = t.match(/j'ai (\d{1,2}) ans/))) return `${m[1]} ans ? Et tu conduis déjà si bien !`;
+  if (/(comment je m'appelle|c'est quoi mon (nom|prenom)|tu connais mon (nom|prenom)|tu sais comment je m'appelle|tu te souviens de mon (nom|prenom))/.test(t)){
+    if (R.userName) return pick([`Tu t’appelles ${R.userName}, bien sûr !`, `${R.userName} ! Je ne pourrais jamais l’oublier.`]);
+    R.ask = {who:per, key:'name', t:R.t}; return 'Je ne sais pas encore… Comment tu t’appelles ?';
+  }
+  if (/(ma couleur|mon animal|mon plat|je veux faire quoi|mon metier|quel age j'ai|mon age)/.test(t)){
+    const me = R.memo;
+    if (/couleur/.test(t)) return me.color ? `Ta couleur préférée, c’est le ${me.color} !` : (R.ask = {who:per, key:'color', t:R.t}, 'Je ne sais pas ! C’est quoi, ta couleur préférée ?');
+    if (/animal/.test(t)) return me.animal ? `Ton animal préféré, c’est ${art(me.animal)} !` : (R.ask = {who:per, key:'animal', t:R.t}, 'Dis-moi : c’est quoi, ton animal préféré ?');
+    if (/plat/.test(t)) return me.food ? `Tu adores ${me.food} !` : (R.ask = {who:per, key:'food', t:R.t}, 'Je ne sais pas ! Qu’est-ce que tu aimes manger ?');
+    if (/age/.test(t)) return me.age ? `Tu as ${me.age} ans !` : (R.ask = {who:per, key:'age', t:R.t}, 'Tu as quel âge, au fait ?');
+    return me.job ? `Tu veux être ${me.job} plus tard !` : (R.ask = {who:per, key:'job', t:R.t}, 'Je ne sais pas ! Qu’est-ce que tu veux faire comme métier, plus tard ?');
+  }
+  if ((m = t.match(/j'ai (\d{1,2}|[a-z]+) ans/)) && ageOf(m[1])){ R.memo.age = ageOf(m[1]); savePrefs(); return `${R.memo.age} ans ? Et tu conduis déjà si bien !`; }
   if (/(ou (on|tu) va|ou vas|destination|on va ou|ou tu veux aller|c'est ou)/.test(t)){
     const d = destOf(); if (d) return `On va à ${d.name}. Encore ${distTxt(Math.hypot(d.x - player.x, d.z - player.z))} !`;
     if (fam){ const p = nearPoi(900, q => q.prio >= 1 && !R.seen.has(q.name)); if (p){ R.offer = {place:p, who:per}; return `Je ne sais pas… Et si on allait à ${p.name} ?`; } return 'Où tu veux ! C’est toi le chauffeur.'; }
@@ -191,7 +357,7 @@ function answer(per, raw, t){
     if (fam){ R.leave.add(per.id); return 'D’accord, arrête-toi et je descends. À plus tard !'; }
     return 'D’accord, je descendrai au prochain arrêt.';
   }
-  if (/\b(salut|bonjour|coucou|hello|hey|bonsoir|yo|hola)\b/.test(t)) return fam ? pick([`Coucou ${you} !`, 'Salut ! Ça me fait plaisir de faire un tour avec toi.', 'Coucou ! On va où aujourd’hui ?']) : pick([`Bonjour${nm} !`, 'Bonjour chauffeur ! Merci de m’avoir pris.', 'Salut ! Ça roule ?']);
+  if (/\b(salut|bonjour|coucou|hello|hey|bonsoir|yo|hola)\b/.test(t)) return fam ? pick([`Coucou ${R.userName || you} !`, 'Salut ! Ça me fait plaisir de faire un tour avec toi.', 'Coucou ! On va où aujourd’hui ?']) : pick([`Bonjour${nm} !`, 'Bonjour chauffeur ! Merci de m’avoir pris.', 'Salut ! Ça roule ?']);
   if (/(ca va|comment vas|comment tu vas|tu vas bien|la forme|bien ou quoi)/.test(t) && /\?|ca va\b|tu vas/.test(t)) return old ? 'Très bien, merci. Un peu fatiguée, mais si contente d’être avec toi !' : pick(['Très bien, merci ! Et toi ?', 'Super bien, surtout en voiture avec toi !', 'Ça va, ça va ! J’adore cette balade.']);
   if (/^(bien|tres bien|super|ca va|oui ca va|genial|cool|trop bien|nickel|parfait)\b/.test(t)) return pick(['Tant mieux !', 'Génial !', 'Super, alors on continue la balade !']);
   if (/(comment tu t'appelles|ton nom|tu t'appelles comment|qui es[- ]tu|t'es qui|c'est quoi ton nom)/.test(t)) return fam ? `Mais enfin, c’est moi, ${per.name} ! Tu me reconnais ?` : `Je m’appelle ${per.name}. Et toi, comment tu t’appelles ?`;
@@ -239,6 +405,9 @@ function chatter(){
   if (per.dog) return say(per, pick(['Ouaf !', 'Wouf wouf ! (il regarde par la fenêtre)']));
   const p = nearPoi(90, q => q.prio >= 2 && !R.seen.has(q.name));
   if (p && Math.random() < .7){ R.seen.add(p.name); return say(per, pick([`Regarde ! C’est ${p.name} !`, `Oh, ${p.name} ! Je connais.`, `Tu as vu ${p.name}, là ?`])); }
+  if (Math.random() < .3 && pairTalk()) return;
+  if ((fam || per.friend || per.type === 'bavard' || per.type === 'mamie' || per.vip) && !R.riddle && !R.offer && (!R.ask || R.t - R.ask.t > 90) && Math.random() < .45){ const q = nextQuestion(per); if (q) return say(per, q); }
+  if ((fam || per.friend) && Math.random() < .25){ const l = memoryLine(); if (l) return say(per, l); }
   if (fam && !R.trip && !R.offer && !R.job && Math.random() < .35){ const q = nearPoi(1000, q => q.prio >= 1 && Math.hypot(q.x - player.x, q.z - player.z) > 150 && !R.seen.has(q.name)); if (q){ R.offer = {place:q, who:per}; return say(per, `Et si on allait à ${q.name} ? Dis oui !`); } }
   const lines = [];
   if (state.night > .5) lines.push('C’est beau, la ville la nuit, avec toutes les lumières.');
@@ -340,7 +509,7 @@ function processFamily(){
     R.want.delete(id);
     const d = doorFor(seat), c = curbSide(), from = toWorld(c*(state.vehicle.wid/2 + 6), seat.z - 3 - k*1.2);
     if (insideAnyBuilding(from.x, from.z)) Object.assign(from, toWorld(c*(state.vehicle.wid/2 + 2.5), seat.z - 5 - k));
-    board(per, seat, from, () => say(per, pick(per.dog ? ['Ouaf ouaf ! (il saute sur le siège)'] : [`Coucou ${per.you} ! Je monte !`, 'C’est parti pour la balade !', 'Attache bien ta ceinture !', 'Youpi, une balade !'])), k*.9);
+    board(per, seat, from, () => say(per, pick(per.dog ? ['Ouaf ouaf ! (il saute sur le siège)'] : [`Coucou ${R.userName || per.you} ! Je monte !`, 'C’est parti pour la balade !', 'Attache bien ta ceinture !', 'Youpi, une balade !'])), k*.9);
     k++;
   }
   for (const id of [...R.leave]){
@@ -383,18 +552,44 @@ function pickDest(minD, maxD){
 const cur = () => H.currency?.() || '€';
 const money = v => cur() === '$' || cur() === '£' ? cur() + v.toFixed(2) : v.toFixed(2) + ' ' + cur();
 const TARIF = {base:3.5, km:2.6, min:.6};
-function newJob(){
-  const pool = roadPoints(110, 430); if (!pool.length){ R.jobAt = R.t + 4; return; }
+function newJob(friend = false){
+  const pool = roadPoints(friend ? 120 : 110, friend ? 380 : 430); if (!pool.length){ R.jobAt = R.t + 4; R.friendAt = R.t + 20; return; }
   const fx = Math.sin(player.h), fz = Math.cos(player.h);
   const named = pool.filter(c => c.rd.name), list = (named.length ? named : pool).sort(() => Math.random() - .5);
   const best = list.slice(0, 40).find(c => (c.cx - player.x)*fx + (c.cz - player.z)*fz > 0) || list[0];
-  const sp = spotFrom(best), per = clientPersona(), p = figure(per);
+  const sp = spotFrom(best), per = friend ? friendPersona() : clientPersona(), p = figure(per);
   p.root.position.set(sp.curb.x, player.y, sp.curb.z); p.root.rotation.y = Math.atan2(sp.lane.x - sp.curb.x, sp.lane.z - sp.curb.z); scene.add(p.root);
-  R.job = {stage:'pickup', per, p, spot:sp, fare:0, dist:0, bumps:0, fast:0};
+  R.job = {stage:'pickup', per, p, spot:sp, fare:0, dist:0, bumps:0, fast:0, friend, t00:R.t};
   R.waiting.push({per, p, job:true});
+  if (friend){
+    // quelqu'un qu'on connaît fait signe au bord de la route
+    const on = R.pax.filter(q => !q.walking && !q.p.dog), il = per.female ? 'Elle' : 'Il';
+    if (on.length) say(pick(on).per, `Regarde, c’est ${per.name.replace(/^(Ton|Ta) /, n => n === 'Ton ' ? 'ton ' : 'ta ').replace(/^Le /, 'le ')} ! ${il} nous fait signe, on s’arrête ?`);
+    else sys(`${per.name} te fait signe au bord de la route, ${where(sp.name)}. Arrête-toi au point jaune pour l’emmener !`);
+    toast(`${per.name} te fait signe : suis le point jaune`, 3500);
+    H.sfx?.tone(880, .1, .08, 'triangle'); return;
+  }
   H.sfx?.noise(.25, 2600, .18);
   say(RADIO, `${state.vehicle.id === 'limo' ? 'Soirée VIP' : 'Taxi'} : ${per.name} t’attend ${where(sp.name)}, à ${distTxt(best.d)}. Suis le point jaune.`);
   meter('LIBRE', 'EN ROUTE', '#3ad06a');
+}
+// de temps en temps, sans être taxi, un ami ou quelqu'un de la famille élargie demande à monter
+function updateFriend(dt){
+  const j = R.job;
+  if (j?.friend){
+    updateTaxi(dt);
+    if (R.job === j && j.stage === 'pickup' && (R.t - j.t00 > 150 || Math.hypot(j.spot.lane.x - player.x, j.spot.lane.z - player.z) > 480)){
+      scene.remove(j.p.root); R.waiting = R.waiting.filter(q => q.p !== j.p); R.job = null; R.friendAt = R.t + 150;
+      sys(`${j.per.name} a finalement pris le bus.`); renderStatus();
+    }
+    return;
+  }
+  if (j || !R.friendsOn) return;
+  R.friendAt ??= R.t + 75 + Math.random()*45;
+  if (R.t < R.friendAt || R.trip || R.offer || Math.abs(player.v) < 3) return;
+  if (!freeSeat() || R.pax.length + R.want.size >= seats().length){ R.friendAt = R.t + 40; return; }
+  R.friendAt = R.t + 170 + Math.random()*120;
+  newJob(true);
 }
 function meter(main, sub, col){ const ck = veh()?.cockpit; if (ck) drawMeter(ck, main, sub, col); }
 function updateTaxi(dt){
@@ -405,15 +600,15 @@ function updateTaxi(dt){
     const d = Math.hypot(j.spot.lane.x - player.x, j.spot.lane.z - player.z);
     j.p.lookAt = 0; if (d < 70 && j.p.wave <= 0 && cool('wave', 3)) j.p.wave = 2;
     if (d < 12 && v < .6){
-      const seat = freeSeat(j.per.vip ? 'rear' : 'rear');
+      const seat = freeSeat(j.friend && j.per.kind !== 'kid' ? 'front' : 'rear');
       if (!seat){ if (cool('full', 8)) say(j.per, 'Oh, il n’y a plus de place ! Fais descendre quelqu’un.'); return; }
       R.waiting = R.waiting.filter(q => q.p !== j.p);
       const from = {x:j.p.root.position.x, z:j.p.root.position.z}; scene.remove(j.p.root);
       j.pp = board(j.per, seat, from, () => {
-        j.stage = 'ride'; j.dest = pickDest(350, 1400) || pickDest(150, 2500);
+        j.stage = 'ride'; j.dest = j.friend ? pickDest(250, 900) || pickDest(120, 1800) : pickDest(350, 1400) || pickDest(150, 2500);
         if (!j.dest){ say(j.per, 'Fais-moi juste faire un tour du quartier !'); j.dest = {x:player.x + Math.sin(player.h)*400, z:player.z + Math.cos(player.h)*400, name:'le bout de la rue'}; }
         j.t0 = R.t; j.last = {x:player.x, z:player.z}; j.fare = TARIF.base;
-        say(j.per, `${j.per.hello} Emmène-moi à ${j.dest.name}, s’il te plaît.`);
+        say(j.per, j.friend ? `${j.per.hello} Tu peux me déposer à ${j.dest.name} ?` : `${j.per.hello} Emmène-moi à ${j.dest.name}, s’il te plaît.`);
       });
       j.p = j.pp.p; j.stage = 'boarding';
     }
@@ -427,12 +622,23 @@ function updateTaxi(dt){
     j.dist += Math.hypot(player.x - j.last.x, player.z - j.last.z); j.last = {x:player.x, z:player.z};
     j.fare = TARIF.base + TARIF.km*j.dist/1000 + TARIF.min*(R.t - j.t0)/60;
     const lim = H.speedLimit?.() || 0; if (lim && v*3.6 > lim + 12) j.fast += dt;
-    if ((j.mt = (j.mt || 0) - dt) < 0){ j.mt = .5; meter(j.fare.toFixed(2), `${cur()}  TARIF 1`, '#ff3b30'); }
+    if (!j.friend && (j.mt = (j.mt || 0) - dt) < 0){ j.mt = .5; meter(j.fare.toFixed(2), `${cur()}  TARIF 1`, '#ff3b30'); }
     const d = Math.hypot(j.dest.x - player.x, j.dest.z - player.z);
     if ((d < 18 || j.dropHere) && v < .6) pay(j, d < 18);
   }
 }
 function pay(j, arrived){
+  if (j.friend){
+    // un ami ne paie pas la course, mais il donne une petite pièce pour la tirelire
+    const gift = j.bumps > 2 ? 0 : 1 + Math.floor(Math.random()*2);
+    R.money += gift; saveMoney();
+    H.sfx?.tone(1046, .1, .1, 'triangle'); setTimeout(() => H.sfx?.tone(1318, .22, .1, 'triangle'), 120);
+    say(j.per, gift ? pick([`Merci ${R.userName || j.per.you} ! Tu es un super chauffeur. Tiens, une pièce pour ta tirelire !`, `Merci beaucoup ! Je dirai à tout le monde que tu conduis comme un pro. Tiens, c’est pour toi !`])
+      : 'Merci… mais ça a un peu secoué ! La prochaine fois, doucement, d’accord ?');
+    toast(`${j.per.name} te dit merci${gift ? ` · <b>+${money(gift)}</b> dans ta tirelire` : ''}`, 3500);
+    const pp = R.pax.find(q => q.per === j.per); if (pp) setTimeout(() => alight(pp), 900);
+    R.job = null; refreshPanel(); return;
+  }
   const stars = Math.max(1, Math.min(5, 5 - Math.min(3, j.bumps) - (j.fast > 6 ? 1 : 0) - (arrived ? 0 : 1)));
   const tip = stars >= 4 ? Math.round(j.fare*(stars === 5 ? .2 : .1)*2)/2 : 0, total = j.fare + tip;
   R.money += total; saveMoney(); R.done = (R.done || 0) + 1;
@@ -583,6 +789,7 @@ export function updateRide(dt){
   for (const q of R.pax) if (!q.walking) q.p.dog ? animateDog(q.p, dt) : animate(q.p, dt);
   for (const q of R.waiting) q.p.dog ? animateDog(q.p, dt) : animate(q.p, dt);
   if (R.mode === 'taxi') updateTaxi(dt);
+  else if (!R.mode) updateFriend(dt);
   if (R.mode === 'bus') updateBus(dt);
   animDoors(dt);
   updateTrip(); speedCheck(dt);
@@ -617,8 +824,8 @@ export function rideNav(){
   const j = R.job, d = Math.hypot(tg.x - player.x, tg.z - player.z);
   let a = Math.atan2(tg.x - player.x, tg.z - player.z) - player.h; a = Math.atan2(Math.sin(a), Math.cos(a));
   const nav = {dist:distTxt(d), bearing:-a};
-  if (j?.stage === 'pickup' || j?.stage === 'boarding') Object.assign(nav, {title:'Client à prendre', name:j.per.name, sub:j.spot.name || ''});
-  else if (j?.stage === 'ride') Object.assign(nav, {title:'Destination', name:j.dest.name, sub:`Course ${money(j.fare)}`});
+  if (j?.stage === 'pickup' || j?.stage === 'boarding') Object.assign(nav, {title: j.friend ? 'Quelqu’un te fait signe' : 'Client à prendre', name:j.per.name, sub:j.spot.name || ''});
+  else if (j?.stage === 'ride') Object.assign(nav, {title: j.friend ? `On dépose ${j.per.name}` : 'Destination', name:j.dest.name, sub: j.friend ? '' : `Course ${money(j.fare)}`});
   else if (R.bus?.stop) Object.assign(nav, {title:`Ligne ${R.bus.line} · prochain arrêt`, name:R.bus.stop.name, sub:R.bus.stage === 'stop' ? 'Montée des passagers' : ''});
   else if (R.trip) Object.assign(nav, {title:'On va à', name:R.trip.dest.name, sub:''});
   return nav;
@@ -653,7 +860,7 @@ const ICON = {
 };
 function setMode(m){
   if (R.mode === m){ m = null; }
-  if (R.mode === 'taxi' && R.job){
+  if ((R.mode === 'taxi' || R.job?.friend) && R.job){
     const j = R.job, pp = R.pax.find(q => q.per === j.per); R.waiting = R.waiting.filter(q => q.p !== j.p);
     if (!pp) scene.remove(j.p.root);
     else if (pp.walking){ R.walkers = R.walkers.filter(w => w !== pp.walker); scene.remove(pp.p.root); R.pax.splice(R.pax.indexOf(pp), 1); }
@@ -667,8 +874,12 @@ function setMode(m){
   refreshPanel(); renderStatus();
 }
 export function togglePanel(force){
-  const p = $('#ridePanel'), show = force ?? p.hidden; p.hidden = !show; $('#bRide').classList.toggle('on', show);
+  const p = $('#ridePanel'), was = !p.hidden, show = force ?? p.hidden; p.hidden = !show; $('#bRide').classList.toggle('on', show);
+  // la discussion reste ouverte un moment après le panneau : on peut appeler sa famille à la voix
+  R.chatUntil = show ? 1e9 : was ? R.t + 25 : Math.min(R.chatUntil || 0, R.t);
+  document.body.classList.toggle('rp-open', show);
   if (show){ unlockVoice(); refreshPanel(); }
+  renderChat();
 }
 function unlockVoice(){ if (R.unlocked || !window.speechSynthesis) return; R.unlocked = true; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} }
 function refreshPanel(){
@@ -686,19 +897,19 @@ function refreshPanel(){
   $('#mBus span').textContent = sp.id === 'bus' ? 'Arrête-toi aux arrêts, les gens montent et descendent' : 'Choisis le bus dans le menu';
   $('#rpSeats').textContent = n ? `${R.pax.length} sur ${n} places` : 'Pas de place passager';
   $('#rpMoney').textContent = money(R.money);
-  $('#rpVoice').checked = R.voiceOn;
+  $('#rpVoice').checked = R.voiceOn; $('#rpFriends').checked = R.friendsOn;
 }
 function renderChat(){
   const box = $('#chat'); if (!box) return;
-  const show = R.pax.length > 0 || !!R.mode || R.t - (R.log.at(-1)?.t ?? -99) < 15;
+  const show = R.pax.length > 0 || !!R.mode || !!R.job || R.t < (R.chatUntil || 0) || R.t - (R.log.at(-1)?.t ?? -99) < 15;
   box.hidden = !show; document.body.classList.toggle('chatting', show);
   const n = isTouch ? 2 : 4;
-  $('#chatLog').innerHTML = R.log.slice(-n).map(m => `<p class="${m.cls || ''}">${m.who ? `<b>${esc(m.who)}</b>` : ''}${esc(m.text)}</p>`).join('') || '<p class="sys">Parle à tes passagers : écris ou appuie sur le micro</p>';
+  $('#chatLog').innerHTML = R.log.slice(-n).map(m => `<p class="${m.cls || ''}">${m.who ? `<b>${esc(m.who)}</b>` : ''}${esc(m.text)}</p>`).join('') || `<p class="sys">${R.pax.length ? 'Parle à tes passagers : écris ou appuie sur le micro' : 'Dis par exemple « Maman, viens ! » pour inviter quelqu’un'}</p>`;
 }
 function renderStatus(){
   const s = $('#chatStat'); if (!s) return;
   const nav = rideNav();
-  const mode = R.mode === 'taxi' ? (state.vehicle.id === 'limo' ? 'VIP' : 'Taxi') : R.mode === 'bus' ? `Ligne ${R.bus?.line ?? ''}` : R.trip ? 'Balade' : R.pax.length ? 'Passagers' : '';
+  const mode = R.mode === 'taxi' ? (state.vehicle.id === 'limo' ? 'VIP' : 'Taxi') : R.mode === 'bus' ? `Ligne ${R.bus?.line ?? ''}` : R.job?.friend ? 'Un ami' : R.trip ? 'Balade' : R.pax.length ? 'Passagers' : '';
   s.innerHTML = `<b>${mode}</b>${nav ? `<span>${esc(nav.name)} · ${nav.dist}</span>` : `<span>${R.pax.filter(q => !q.walking).length} à bord</span>`}<em>${money(R.money)}</em>`;
   renderChat();
 }
@@ -714,7 +925,7 @@ function buildUI(){
     <div class="rp-fam" id="famList"></div>
     <div class="rp-t">Travailler</div>
     <div class="rp-jobs"><button id="mTaxi"><b>Taxi</b><span></span></button><button id="mBus"><b>Ligne de bus</b><span></span></button></div>
-    <div class="rp-f"><span>Tirelire <b id="rpMoney"></b></span><label><input type="checkbox" id="rpVoice"> Voix des passagers</label></div>
+    <div class="rp-f"><span>Tirelire <b id="rpMoney"></b></span><label><input type="checkbox" id="rpFriends"> Amis qui font signe</label><label><input type="checkbox" id="rpVoice"> Voix des passagers</label></div>
   </div>
   <div id="chat" class="hp" hidden>
     <div id="chatStat"></div>
@@ -730,10 +941,12 @@ function buildUI(){
   $('#mTaxi').onclick = () => { unlockVoice(); setMode('taxi'); };
   $('#mBus').onclick = () => { unlockVoice(); setMode('bus'); };
   $('#rpVoice').onchange = e => { R.voiceOn = e.target.checked; try { localStorage.setItem('pt_voice', R.voiceOn ? '1' : '0'); } catch {} if (!R.voiceOn) speechSynthesis?.cancel(); };
+  $('#rpFriends').onchange = e => { R.friendsOn = e.target.checked; try { localStorage.setItem('pt_friends', R.friendsOn ? '1' : '0'); } catch {} if (!R.friendsOn && R.job?.friend && R.job.stage === 'pickup'){ scene.remove(R.job.p.root); R.waiting = R.waiting.filter(q => q.p !== R.job.p); R.job = null; renderStatus(); } };
   $('#chatForm').onsubmit = e => { e.preventDefault(); unlockVoice(); const i = $('#chatIn'), t = i.value.trim(); if (t){ i.value = ''; playerSays(t); } if (isTouch) i.blur(); };
   $('#chatMic').onclick = () => { unlockVoice(); listen(); };
   if (!SR) $('#chatMic').hidden = true;
   addEventListener('pointerdown', unlockVoice, {once:true});
 }
 export function initRide(h){ H = h; buildUI(); window.__ride = R; }
-export function focusChat(){ const c = $('#chat'); if (c && !c.hidden){ $('#chatIn').focus(); return true; } return false; }
+// Entrée ouvre la discussion même quand personne n'est encore à bord
+export function focusChat(){ const c = $('#chat'); if (!c) return false; if (c.hidden){ R.chatUntil = Math.max(R.chatUntil || 0, R.t + 25); renderChat(); } $('#chatIn').focus(); return true; }
