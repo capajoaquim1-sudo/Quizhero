@@ -1,10 +1,10 @@
 // Passagers : la famille qu'on invite, les clients du taxi, la ligne de bus, et la conversation à la voix ou par écrit
 import * as THREE from 'three';
-import { $, state, player, scene, toast, isTouch } from './core.js?v=29';
-import { tiles, roadNet, insideAnyBuilding } from './world.js?v=29';
-import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=29';
-import { drawMeter, drawBusScreen } from './interior.js?v=29';
-import { think, getKey, setKey, localAvailable } from './brain.js?v=29';
+import { $, state, player, scene, toast, isTouch } from './core.js?v=30';
+import { tiles, roadNet, insideAnyBuilding } from './world.js?v=30';
+import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=30';
+import { drawMeter, drawBusScreen } from './interior.js?v=30';
+import { think, getKey, setKey } from './brain.js?v=30';
 
 let H = {};
 const R = {pax:[], walkers:[], waiting:[], mode:null, job:null, trip:null, offer:null, riddle:null, bus:null,
@@ -13,7 +13,7 @@ const R = {pax:[], walkers:[], waiting:[], mode:null, job:null, trip:null, offer
 try {
   R.money = +localStorage.getItem('pt_money') || 0; R.voiceOn = localStorage.getItem('pt_voice') !== '0';
   R.userName = localStorage.getItem('pt_name') || null; R.memo = JSON.parse(localStorage.getItem('pt_memo') || '{}') || {}; R.friendsOn = localStorage.getItem('pt_friends') !== '0';
-  R.aiOn = localStorage.getItem('pt_ai') === '1'; R.chatOn = localStorage.getItem('pt_chat') !== '0';
+  R.aiOn = localStorage.getItem('pt_ai') !== '0'; R.chatOn = localStorage.getItem('pt_chat') !== '0';
 } catch { R.memo = {}; }
 // on retient le prénom et les goûts de l'enfant, seulement dans ce navigateur
 const savePrefs = () => { try { if (R.userName) localStorage.setItem('pt_name', R.userName); localStorage.setItem('pt_memo', JSON.stringify(R.memo)); } catch {} };
@@ -403,7 +403,7 @@ function answer(per, raw, t){
   return pick(['Ah oui ? Raconte-moi !', 'C’est vrai ? Trop bien !', 'Ha ha, tu es drôle !', `« ${short} » ? J’aime bien !`, 'D’accord ! Et après ?']);
 }
 /* ---------------- passagers IA (Claude) ---------------- */
-const aiActive = () => R.aiOn && (!!getKey() || R.localAI);
+const aiActive = () => R.aiOn;
 function describe(per){
   const f = FAMILY.find(x => x.id === per.id);
   if (per.dog) return 'le chien de la famille';
@@ -466,6 +466,7 @@ async function aiTalk(text, to, quiet = false){
   } catch (e){
     R.aiBusy = null;
     if (e.code === 'auth'){ R.aiOn = false; try { localStorage.setItem('pt_ai', '0'); } catch {} refreshPanel(); sys('La clé IA est refusée. Demande à un adulte de la vérifier dans Passagers.'); }
+    else if (e.code === 'free'){ if (cool('aiErr', 300)) sys('L’IA gratuite ne répond pas en ce moment, les passagers répondent tout seuls.'); }
     else if (e.code === 'local' && cool('aiErr', 120)) sys('L’IA de l’ordinateur n’a pas pu répondre, les passagers répondent tout seuls.');
     else if (e.code === 'nokey'){ R.aiOn = false; refreshPanel(); }
     else if (cool('aiErr', 120)) sys(e.code === 'rate' ? 'L’IA fait une pause, les passagers répondent tout seuls un moment.' : e.code === 'net' ? 'Pas de connexion pour l’IA, les passagers répondent tout seuls.' : 'L’IA n’a pas pu répondre, les passagers répondent tout seuls.');
@@ -977,11 +978,11 @@ function refreshPanel(){
   $('#rpSeats').textContent = n ? `${R.pax.length} sur ${n} places` : 'Pas de place passager';
   $('#rpMoney').textContent = money(R.money);
   $('#rpVoice').checked = R.voiceOn; $('#rpFriends').checked = R.friendsOn;
-  const key = !!getKey(), ok = key || R.localAI; $('#rpAi').checked = R.aiOn && ok; $('#rpAi').disabled = !ok; $('#rpKeyDel').hidden = !key;
+  const key = !!getKey(); $('#rpAi').checked = R.aiOn; $('#rpKeyDel').hidden = !key;
   $('#rpKey').placeholder = key ? 'Clé enregistrée sur cet appareil' : 'Clé Anthropic (payante, pour les adultes)';
-  $('#rpAiNote').textContent = !key && R.localAI ? (R.aiOn ? 'L’IA gratuite de cet ordinateur invente les réponses de tes passagers. Rien à payer.' : 'Gratuit : coche la case pour que l’IA de cet ordinateur fasse parler tes passagers. Pas besoin de clé.')
-    : key ? (R.aiOn ? 'Claude invente les réponses de tes passagers. Chaque réponse coûte un tout petit peu à l’adulte qui a donné la clé.' : 'Coche la case pour que Claude fasse parler tes passagers.')
-    : 'Gratuit : sans clé, les passagers répondent avec des phrases toutes prêtes. La vraie IA gratuite marche dans Chrome sur ordinateur. Une clé Anthropic est payante : seulement si un adulte le veut.';
+  $('#rpAiNote').textContent = key ? (R.aiOn ? 'Claude invente les réponses de tes passagers. Chaque réponse coûte un tout petit peu à l’adulte qui a donné la clé.' : 'Coche la case pour que Claude fasse parler tes passagers.')
+    : R.aiOn ? 'Gratuit : la même IA que dans Évasion à l’École invente les réponses. Pas de compte, rien à payer. Sans Internet, les passagers répondent tout seuls. La clé ci-dessous est seulement pour les adultes qui veulent Claude (payant).'
+    : 'Coche la case pour que l’IA gratuite fasse parler tes passagers.';
   $('#bChat')?.classList.toggle('on', R.chatOn);
 }
 function renderChat(){
@@ -1035,7 +1036,7 @@ function buildUI(){
   $('#mBus').onclick = () => { unlockVoice(); setMode('bus'); };
   $('#rpVoice').onchange = e => { R.voiceOn = e.target.checked; try { localStorage.setItem('pt_voice', R.voiceOn ? '1' : '0'); } catch {} if (!R.voiceOn) speechSynthesis?.cancel(); };
   $('#rpFriends').onchange = e => { R.friendsOn = e.target.checked; try { localStorage.setItem('pt_friends', R.friendsOn ? '1' : '0'); } catch {} if (!R.friendsOn && R.job?.friend && R.job.stage === 'pickup'){ scene.remove(R.job.p.root); R.waiting = R.waiting.filter(q => q.p !== R.job.p); R.job = null; renderStatus(); } };
-  $('#rpAi').onchange = e => { R.aiOn = e.target.checked; try { localStorage.setItem('pt_ai', R.aiOn ? '1' : '0'); } catch {} refreshPanel(); if (R.aiOn && getKey()) sys('Les passagers réfléchissent maintenant avec l’IA.'); };
+  $('#rpAi').onchange = e => { R.aiOn = e.target.checked; try { localStorage.setItem('pt_ai', R.aiOn ? '1' : '0'); } catch {} refreshPanel(); if (R.aiOn) sys('Les passagers réfléchissent maintenant avec l’IA.'); };
   $('#rpKey').onchange = e => { const k = e.target.value.trim(); e.target.value = ''; if (!k) return; setKey(k); R.aiOn = true; try { localStorage.setItem('pt_ai', '1'); } catch {} refreshPanel(); sys('Clé enregistrée sur cet appareil. Les passagers réfléchissent avec l’IA.'); };
   $('#rpKeyDel').onclick = () => { setKey(''); R.aiOn = false; try { localStorage.setItem('pt_ai', '0'); } catch {} refreshPanel(); };
   $('#chatForm').onsubmit = e => { e.preventDefault(); unlockVoice(); const i = $('#chatIn'), t = i.value.trim(); if (t){ i.value = ''; playerSays(t); } if (isTouch) i.blur(); };
@@ -1052,6 +1053,6 @@ function setChat(on){
   renderChat();
 }
 export function initRide(h){ H = h; buildUI(); refreshPanel(); window.__ride = R;
-  localAvailable().then(a => { R.localAI = a === 'yes'; if (R.localAI && localStorage.getItem('pt_ai') === null) R.aiOn = true; refreshPanel(); }); }
+}
 // Entrée ouvre la discussion même quand personne n'est encore à bord
 export function focusChat(){ const c = $('#chat'); if (!c || !R.chatOn) return false; if (c.hidden){ R.chatUntil = Math.max(R.chatUntil || 0, R.t + 25); renderChat(); } $('#chatIn').focus(); return true; }
