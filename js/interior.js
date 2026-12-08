@@ -2,7 +2,7 @@
 // taximètre, salon-bar de la limousine, cabine du bus avec ses rangées de sièges et ses portes, cabine du camion.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { cushionGeo, makePerson, sit } from './people.js?v=30';
+import { cushionGeo, makePerson, sit } from './people.js?v=31';
 
 /* ---------------- matières ---------------- */
 const THEMES = {

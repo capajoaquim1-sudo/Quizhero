@@ -1,10 +1,10 @@
 // Passagers : la famille qu'on invite, les clients du taxi, la ligne de bus, et la conversation à la voix ou par écrit
 import * as THREE from 'three';
-import { $, state, player, scene, toast, isTouch } from './core.js?v=30';
-import { tiles, roadNet, insideAnyBuilding } from './world.js?v=30';
-import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=30';
-import { drawMeter, drawBusScreen } from './interior.js?v=30';
-import { think, getKey, setKey } from './brain.js?v=30';
+import { $, state, player, scene, toast, isTouch } from './core.js?v=31';
+import { tiles, roadNet, insideAnyBuilding } from './world.js?v=31';
+import { makePerson, sit, stand, animate, makeDog, animateDog, sitDog, randomLook } from './people.js?v=31';
+import { drawMeter, drawBusScreen } from './interior.js?v=31';
+import { think, getKey, setKey, getPolliKey, setPolliKey, ownKeyBad } from './brain.js?v=31';
 
 let H = {};
 const R = {pax:[], walkers:[], waiting:[], mode:null, job:null, trip:null, offer:null, riddle:null, bus:null,
@@ -981,8 +981,11 @@ function refreshPanel(){
   const key = !!getKey(); $('#rpAi').checked = R.aiOn; $('#rpKeyDel').hidden = !key;
   $('#rpKey').placeholder = key ? 'Clé enregistrée sur cet appareil' : 'Clé Anthropic (payante, pour les adultes)';
   $('#rpAiNote').textContent = key ? (R.aiOn ? 'Claude invente les réponses de tes passagers. Chaque réponse coûte un tout petit peu à l’adulte qui a donné la clé.' : 'Coche la case pour que Claude fasse parler tes passagers.')
-    : R.aiOn ? 'Gratuit : la même IA que dans Évasion à l’École invente les réponses. Pas de compte, rien à payer. Sans Internet, les passagers répondent tout seuls. La clé ci-dessous est seulement pour les adultes qui veulent Claude (payant).'
+    : R.aiOn ? 'Gratuit : la même IA que dans Évasion à l’École invente les réponses. Pas besoin de compte. Sans Internet, les passagers répondent tout seuls.'
     : 'Coche la case pour que l’IA gratuite fasse parler tes passagers.';
+  const pk = !!getPolliKey(); $('#rpPolliDel').hidden = !pk;
+  $('#rpPolli').placeholder = pk ? 'Ta clé Pollinations est enregistrée' : 'Ma clé Pollinations (facultative)';
+  $('#rpPolliNote').textContent = !pk ? '' : ownKeyBad() ? 'Ta clé ne marche pas : vérifie que « Text » est autorisé sur enter.pollinations.ai. En attendant, le jeu utilise la clé publique.' : 'Ta clé est utilisée en premier. Elle reste seulement sur cet appareil.';
   $('#bChat')?.classList.toggle('on', R.chatOn);
 }
 function renderChat(){
@@ -1017,8 +1020,25 @@ function buildUI(){
     <div class="rp-t">Intelligence artificielle</div>
     <div class="rp-ai">
       <label><input type="checkbox" id="rpAi"> Les passagers réfléchissent vraiment</label>
-      <div class="rp-key"><input id="rpKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé API Anthropic"><button id="rpKeyDel">Effacer</button></div>
       <p id="rpAiNote"></p>
+      <div class="rp-key"><input id="rpPolli" type="password" autocomplete="off" spellcheck="false" placeholder="Ma clé Pollinations (facultative)"><button id="rpPolliDel">Effacer</button></div>
+      <p id="rpPolliNote"></p>
+      <details class="rp-help"><summary>Comment avoir ma clé Pollinations ?</summary>
+        <p>C’est gratuit, mais demande à un adulte de t’aider. Sans clé, le jeu marche déjà ; ta clé sert seulement à ce que l’IA réponde plus souvent.</p>
+        <ol>
+          <li>Va sur <b>enter.pollinations.ai</b> et connecte-toi (avec un compte GitHub ou Google, par exemple).</li>
+          <li>Ouvre l’onglet <b>Keys</b>, puis appuie sur <b>Create</b>.</li>
+          <li>Laisse <b>Quest balance only</b> coché : la clé utilise seulement tes points gratuits, jamais d’argent.</li>
+          <li>Dans <b>Generate</b>, garde seulement <b>Text</b>. Laisse les autres cases vides.</li>
+          <li>Appuie sur <b>Create</b>, puis copie la clé (elle commence par sk_ ou pk_).</li>
+          <li>Reviens ici, colle-la dans la case juste au-dessus, puis touche ailleurs. C’est prêt !</li>
+        </ol>
+        <p><b>Ta clé est secrète.</b> Ne la donne à personne, ne l’écris pas dans un message. Ici, elle reste seulement sur cet appareil. Si tu l’as montrée à quelqu’un, supprime-la sur enter.pollinations.ai et crées-en une autre.</p>
+      </details>
+      <details class="rp-help"><summary>Pour les adultes : Claude (payant)</summary>
+        <p>Avec une clé API Anthropic (console.anthropic.com), c’est Claude qui fait parler les passagers. Chaque réponse est facturée à ce compte. La clé reste seulement sur cet appareil.</p>
+        <div class="rp-key"><input id="rpKey" type="password" autocomplete="off" spellcheck="false" placeholder="Clé API Anthropic"><button id="rpKeyDel">Effacer</button></div>
+      </details>
     </div>
   </div>
   <div id="chat" class="hp" hidden>
@@ -1038,6 +1058,8 @@ function buildUI(){
   $('#rpFriends').onchange = e => { R.friendsOn = e.target.checked; try { localStorage.setItem('pt_friends', R.friendsOn ? '1' : '0'); } catch {} if (!R.friendsOn && R.job?.friend && R.job.stage === 'pickup'){ scene.remove(R.job.p.root); R.waiting = R.waiting.filter(q => q.p !== R.job.p); R.job = null; renderStatus(); } };
   $('#rpAi').onchange = e => { R.aiOn = e.target.checked; try { localStorage.setItem('pt_ai', R.aiOn ? '1' : '0'); } catch {} refreshPanel(); if (R.aiOn) sys('Les passagers réfléchissent maintenant avec l’IA.'); };
   $('#rpKey').onchange = e => { const k = e.target.value.trim(); e.target.value = ''; if (!k) return; setKey(k); R.aiOn = true; try { localStorage.setItem('pt_ai', '1'); } catch {} refreshPanel(); sys('Clé enregistrée sur cet appareil. Les passagers réfléchissent avec l’IA.'); };
+  $('#rpPolli').onchange = e => { const k = e.target.value.trim(); e.target.value = ''; if (!k) return; setPolliKey(k); R.aiOn = true; try { localStorage.setItem('pt_ai', '1'); } catch {} refreshPanel(); sys('Ta clé Pollinations est enregistrée sur cet appareil.'); };
+  $('#rpPolliDel').onclick = () => { setPolliKey(''); refreshPanel(); };
   $('#rpKeyDel').onclick = () => { setKey(''); R.aiOn = false; try { localStorage.setItem('pt_ai', '0'); } catch {} refreshPanel(); };
   $('#chatForm').onsubmit = e => { e.preventDefault(); unlockVoice(); const i = $('#chatIn'), t = i.value.trim(); if (t){ i.value = ''; playerSays(t); } if (isTouch) i.blur(); };
   $('#chatMic').onclick = () => { unlockVoice(); listen(); };
